@@ -1,0 +1,8 @@
+{
+  "name": "StockSync",
+  "description": "High-performance, Offline-First Inventory Management with P2P Sync and Cloud Backup for multi-outlet retailers.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": []
+}

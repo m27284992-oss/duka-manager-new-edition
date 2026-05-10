@@ -1,0 +1,43 @@
+@import "tailwindcss";
+@variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-primary: var(--color-teal-600);
+  --color-primary-foreground: var(--color-white);
+  --color-accent: var(--color-slate-100);
+  --color-accent-foreground: var(--color-teal-700);
+  
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-[#fcfaf5] text-slate-900 transition-colors duration-300;
+  }
+  
+  .dark body {
+    @apply bg-[#050a11] text-slate-100;
+  }
+}
+
+.dark .dashboard-card {
+  @apply bg-[#0c1522] border-slate-800/50;
+}
+
+.dark .dashboard-card-teal {
+  @apply bg-[#064e3b] text-white border-transparent;
+}
+
+.dark .dashboard-card-secondary {
+  @apply bg-[#0c1522] border-slate-800/50;
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
