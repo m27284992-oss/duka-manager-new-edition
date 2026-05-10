@@ -27,7 +27,8 @@ import {
   Cloud,
   RefreshCw,
   LogIn,
-  LogOut
+  LogOut,
+  Users
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -326,8 +327,8 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
           <NavItem
             icon={LifeBuoy}
             label="Support"
-            active={false}
-            onClick={() => window.open('https://wa.me/256700000000', '_blank')}
+            active={activeTab === 'support'}
+            onClick={() => setActiveTab('support')}
             collapsed={isSidebarCollapsed}
           />
 
@@ -396,12 +397,35 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
               </button>
             )}
             
-            <button 
-              onClick={() => setActiveTab('settings')}
-              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-95 ${user ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'}`}
-            >
-               {user ? <span className="font-black text-xs">{user.displayName.charAt(0)}</span> : <User className="w-6 h-6" />}
-            </button>
+            <div className="relative group">
+              <button 
+                onClick={() => user ? signOut() : setActiveTab('settings')}
+                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-95 group-hover:ring-2 group-hover:ring-teal-500/50 relative ${
+                  user 
+                    ? 'bg-teal-600 border-teal-500 text-white shadow-lg shadow-teal-500/20' 
+                    : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400'
+                }`}
+              >
+                 {user ? (
+                   <>
+                     <span className="font-black text-xs">{user.displayName.charAt(0)}</span>
+                     <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-[#050a11] rounded-full shadow-sm" />
+                   </>
+                 ) : (
+                   <div className="relative">
+                     <User className="w-5 h-5" />
+                     <div className="absolute -bottom-1 -right-1 w-2.5 h-2.5 bg-slate-400 border border-white dark:border-[#050a11] rounded-full" />
+                   </div>
+                 )}
+              </button>
+              {user && (
+                <div className="absolute right-0 top-full mt-2 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50">
+                   <div className="bg-slate-900 text-white text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded shadow-xl whitespace-nowrap">
+                     Click to Sign Out
+                   </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

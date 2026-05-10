@@ -749,6 +749,21 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
 
   const isLow = product.quantity <= product.minStockLevel;
   const isOut = product.quantity === 0;
+  
+  const getExpiryStatus = () => {
+    if (!product.expiryDate) return null;
+    const expiry = new Date(product.expiryDate);
+    const today = new Date();
+    const diffTime = expiry.getTime() - today.getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    
+    if (diffDays < 0) return 'expired';
+    if (diffDays <= 7) return 'urgent';
+    if (diffDays <= 30) return 'warning';
+    return 'safe';
+  };
+
+  const expiryStatus = getExpiryStatus();
 
   const handleSave = () => {
     updateProduct(product.id, editedProduct);
@@ -767,7 +782,13 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
     >
       <div className="flex items-center gap-4 px-4 h-[64px] py-3">
         {/* Compact Indicator */}
-        <div className={`w-1.5 h-10 rounded-full shrink-0 ${isOut ? 'bg-rose-500' : isLow ? 'bg-amber-400' : 'bg-emerald-500'}`} />
+        <div className={`w-1.5 h-10 rounded-full shrink-0 ${
+          isOut ? 'bg-rose-500' : 
+          expiryStatus === 'expired' ? 'bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.4)]' :
+          expiryStatus === 'urgent' ? 'bg-amber-500' :
+          isLow ? 'bg-amber-400' : 
+          'bg-emerald-500'
+        }`} />
         
         {/* Name and SKU */}
         <div className="flex-1 min-w-0">
@@ -791,9 +812,13 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
             </div>
           ) : (
             <>
-              <h4 className="font-bold text-slate-900 dark:text-white text-sm truncate leading-tight mb-0.5">{product.name}</h4>
+              <div className="flex items-center gap-2 mb-0.5">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm truncate leading-tight uppercase tracking-tight">{product.name}</h4>
+                {expiryStatus === 'expired' && <span className="bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[8px] font-black px-1.5 py-0.5 rounded uppercase tracking-tighter shrink-0">Expired</span>}
+                {expiryStatus === 'urgent' && <span className="bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 text-[8px] font-black px-1.5 py-0.5 rounded uppercase tracking-tighter shrink-0">Expiring Soon</span>}
+              </div>
               <div className="flex items-center gap-2">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{product.category}</p>
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{product.category}</p>
                 <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
                 <p className="text-xs font-black text-teal-600 dark:text-emerald-500 tracking-tight">
                   SHS {product.price.toLocaleString()}
@@ -805,7 +830,7 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
 
         {/* Quantity */}
         <div className="hidden sm:flex flex-col items-end min-w-[70px]">
-          <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Quantity</p>
+          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-0.5 leading-none">Quantity</p>
           {isEditing ? (
             <input 
               type="number"
@@ -926,10 +951,10 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
                       type="text"
                       value={editedProduct.barcode || ''}
                       onChange={(e) => setEditedProduct({ ...editedProduct, barcode: e.target.value })}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-mono font-bold outline-none focus:ring-1 focus:ring-teal-500"
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500"
                     />
                   ) : (
-                    <p className="text-xs font-mono font-bold text-slate-600 dark:text-slate-300">{product.barcode || 'N/A'}</p>
+                    <p className="text-xs font-bold text-slate-600 dark:text-slate-300">{product.barcode || 'N/A'}</p>
                   )}
                 </div>
                 <div className="space-y-1 text-right">
@@ -1071,14 +1096,25 @@ const BarcodeScanner = ({ onScan, onClose }: { onScan: (decodedText: string) => 
   useEffect(() => {
     const scanner = new Html5QrcodeScanner(
       "reader",
-      { fps: 10, qrbox: { width: 250, height: 150 } },
+      { 
+        fps: 10, 
+        qrbox: { width: 300, height: 300 },
+        aspectRatio: 1.0,
+        showTorchButtonIfSupported: true
+      },
       /* verbose= */ false
     );
 
-    const onScanSuccess = (decodedText: string) => {
-      onScan(decodedText);
-      scanner.clear();
-      onClose();
+    const onScanSuccess = async (decodedText: string) => {
+      try {
+        await scanner.clear();
+        onScan(decodedText);
+        onClose();
+      } catch (error) {
+        console.error("Failed to clear scanner on success", error);
+        onScan(decodedText);
+        onClose();
+      }
     };
 
     const onScanFailure = (error: any) => {
@@ -1088,7 +1124,10 @@ const BarcodeScanner = ({ onScan, onClose }: { onScan: (decodedText: string) => 
     scanner.render(onScanSuccess, onScanFailure);
 
     return () => {
-      scanner.clear().catch(error => console.error("Failed to clear scanner", error));
+      scanner.clear().catch(error => {
+        // This often happens if it was already cleared or element removed
+        console.log("Scanner cleanup notice:", error);
+      });
     };
   }, [onScan, onClose]);
 
@@ -1808,7 +1847,7 @@ export const CreditSection = () => {
             placeholder="Search by customer or product..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-slate-100 dark:bg-slate-800/50 border-none rounded-full text-xs font-bold outline-none focus:ring-1 focus:ring-amber-500 transition-all dark:text-white font-mono"
+            className="w-full pl-9 pr-4 py-2 bg-slate-100 dark:bg-slate-800/50 border-none rounded-full text-xs font-bold outline-none focus:ring-1 focus:ring-amber-500 transition-all dark:text-white"
           />
         </div>
       </div>
@@ -2036,305 +2075,275 @@ export const ReportsSection = () => {
   const shopSales = sales.filter(s => s.shopId === currentShopId);
   const shopProducts = products.filter(p => p.shopId === currentShopId);
 
-  // Utility to filter sales based on time range
+  // Helper to get date string for comparison
+  const getDateStr = (date: Date) => date.toLocaleDateString('en-CA');
+
+  const now = new Date();
+  const todayStr = getDateStr(now);
+
   const getFilteredSales = () => {
-    const now = new Date();
     return shopSales.filter(sale => {
       const saleDate = new Date(sale.date);
       if (timeRange === 'daily') {
-        return saleDate.toDateString() === now.toDateString();
+        return sale.date === todayStr;
       } else if (timeRange === 'weekly') {
-        const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        const lastWeek = new Date();
+        lastWeek.setDate(now.getDate() - 7);
         return saleDate >= lastWeek;
+      } else if (timeRange === 'monthly') {
+        const lastMonth = new Date();
+        lastMonth.setMonth(now.getMonth() - 1);
+        return saleDate >= lastMonth;
       }
-      return true; // Monthly as default/all
+      return true;
     });
   };
 
   const filteredSales = getFilteredSales();
 
-  // Aggregate data for Revenue Trend
-  const getRevenueTrend = () => {
-    const trend: { [key: string]: number } = {};
-    filteredSales.forEach(sale => {
-      const date = sale.date;
-      trend[date] = (trend[date] || 0) + sale.totalPrice;
-    });
-    return Object.keys(trend).sort().map(date => ({ date, revenue: trend[date] }));
-  };
+  // Aggregate stats
+  const totalGrossRevenue = filteredSales.reduce((acc, s) => acc + s.totalPrice, 0);
+  const totalNetProfit = filteredSales.reduce((acc, s) => {
+    const product = shopProducts.find(p => p.id === s.productId);
+    const cost = (product?.costPrice || 0) * s.quantity;
+    return acc + (s.totalPrice - cost);
+  }, 0);
+  const totalCustomers = new Set(filteredSales.filter(s => s.customerName).map(s => s.customerName)).size || (filteredSales.length > 0 ? 1 : 0);
 
-  // Product Performance
-  const getProductPerformance = () => {
-    const performance: { [key: string]: { quantity: number; revenue: number } } = {};
-    filteredSales.forEach(sale => {
-      if (!performance[sale.productName]) {
-        performance[sale.productName] = { quantity: 0, revenue: 0 };
-      }
-      performance[sale.productName].quantity += sale.quantity;
-      performance[sale.productName].revenue += sale.totalPrice;
-    });
-    return Object.keys(performance)
-      .map(name => ({ 
-        name, 
-        quantity: performance[name].quantity, 
-        revenue: performance[name].revenue 
-      }))
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5);
-  };
-
-  // Customer Analysis
-  const getCustomerAnalysis = () => {
-    const customers: { [key: string]: { count: number; total: number } } = {};
-    filteredSales.forEach(sale => {
-      const name = sale.customerName || 'Walk-in';
-      if (!customers[name]) {
-        customers[name] = { count: 0, total: 0 };
-      }
-      customers[name].count += 1;
-      customers[name].total += sale.totalPrice;
-    });
-    return Object.keys(customers)
-      .map(name => ({ name, orders: customers[name].count, total: customers[name].total }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 5);
-  };
-
-  // Aggregated stats for the summary cards
-  const summaryStats = filteredSales.reduce((acc, sale) => {
-    const product = shopProducts.find(p => p.id === sale.productId);
-    const cost = product ? product.costPrice * sale.quantity : 0;
-    const profit = sale.totalPrice - cost;
+  // Product Rankings
+  const productStats = shopProducts.map(p => {
+    const pSales = filteredSales.filter(s => s.productId === p.id);
+    const revenue = pSales.reduce((acc, s) => acc + s.totalPrice, 0);
+    const unitsSold = pSales.reduce((acc, s) => acc + s.quantity, 0);
+    const totalCost = unitsSold * p.costPrice;
+    const profit = revenue - totalCost;
+    const margin = p.price > 0 ? ((p.price - p.costPrice) / p.price) * 100 : 0;
     
-    acc.revenue += sale.totalPrice;
-    acc.netProfit += profit;
+    return {
+      ...p,
+      revenue,
+      unitsSold,
+      profit,
+      margin
+    };
+  });
+
+  const topSellers = [...productStats]
+    .filter(p => p.unitsSold > 0)
+    .sort((a,b) => b.revenue - a.revenue)
+    .slice(0, 5);
+
+  const topMargins = [...productStats]
+    .filter(p => p.margin > 0)
+    .sort((a,b) => b.margin - a.margin)
+    .slice(0, 5);
+
+  // Trend Data
+  const generateTrendData = () => {
+    const days = timeRange === 'daily' ? 1 : (timeRange === 'weekly' ? 7 : 30);
+    const data = [];
     
-    if (!acc.productStats[sale.productName]) {
-      acc.productStats[sale.productName] = { quantity: 0, revenue: 0, profit: 0 };
+    if (timeRange === 'daily') {
+       // Hourly for today? Or just the day. Let's do last 7 days even for "weekly" and 30 for "monthly"
+       // If daily, maybe just show today. But chart needs points.
+       // Let's do last 7 days for weekly, last 30 for monthly, and for daily just show today as a single point or maybe last 24 hours.
+       // Simplest: just show the relevant points.
+       const period = timeRange === 'daily' ? 1 : (timeRange === 'weekly' ? 7 : 30);
+       for (let i = period - 1; i >= 0; i--) {
+         const d = new Date();
+         d.setDate(d.getDate() - i);
+         const dateStr = getDateStr(d);
+         const daySales = shopSales.filter(s => s.date === dateStr);
+         const revenue = daySales.reduce((acc, s) => acc + s.totalPrice, 0);
+         data.push({
+           name: period === 7 ? d.toLocaleDateString('en-US', { weekday: 'short' }) : (period === 1 ? 'Today' : `Day ${period - i}`),
+           revenue,
+           date: dateStr
+         });
+       }
+    } else {
+      const period = timeRange === 'weekly' ? 7 : 30;
+      for (let i = period - 1; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const dateStr = getDateStr(d);
+        const daySales = shopSales.filter(s => s.date === dateStr);
+        const revenue = daySales.reduce((acc, s) => acc + s.totalPrice, 0);
+        data.push({
+          name: period === 7 ? d.toLocaleDateString('en-US', { weekday: 'short' }) : `Day ${period - i}`,
+          revenue,
+          date: dateStr
+        });
+      }
     }
-    acc.productStats[sale.productName].quantity += sale.quantity;
-    acc.productStats[sale.productName].revenue += sale.totalPrice;
-    acc.productStats[sale.productName].profit += profit;
+    return data;
+  };
 
-    return acc;
-  }, { revenue: 0, netProfit: 0, productStats: {} as any });
-
-  const topByVolume = Object.keys(summaryStats.productStats)
-    .map(name => ({ name, value: summaryStats.productStats[name].quantity }))
-    .sort((a, b) => b.value - a.value)[0];
-
-  const topByMargin = Object.keys(summaryStats.productStats)
-    .map(name => ({ name, value: summaryStats.productStats[name].profit }))
-    .sort((a, b) => b.value - a.value)[0];
-
-  const revenueData = getRevenueTrend();
-  const productData = getProductPerformance();
-  const customerData = getCustomerAnalysis();
-
-  const totalRevenue = summaryStats.revenue || 0;
-  const totalNetProfit = summaryStats.netProfit || 0;
-  const totalSalesCount = filteredSales.length || 0;
-  const averageOrderValue = totalSalesCount > 0 ? Math.round(totalRevenue / totalSalesCount) : 0;
+  const trendData = generateTrendData();
 
   return (
     <div className="space-y-8 pb-12">
       <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 border-b border-slate-200 dark:border-slate-800 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-          {(['daily', 'weekly', 'monthly'] as const).map((range) => (
-            <button
-              key={range}
-              onClick={() => setTimeRange(range)}
-              className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                timeRange === range 
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm' 
-                  : 'text-slate-400 hover:text-slate-600'
-              }`}
-            >
-              {range}
-            </button>
-          ))}
+        <div>
+          <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter uppercase">Business Intelligence</h2>
+          <p className="text-slate-500 dark:text-slate-400 font-bold text-[10px] tracking-widest uppercase leading-none mt-1">Analytics Engine v2.0</p>
         </div>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+            {(['daily', 'weekly', 'monthly'] as const).map((range) => (
+              <button
+                key={range}
+                onClick={() => setTimeRange(range)}
+                className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
+                  timeRange === range 
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm' 
+                    : 'text-slate-400 hover:text-slate-600'
+                }`}
+              >
+                {range}
+              </button>
+            ))}
+          </div>
 
-        <div className="flex gap-2">
-          <button 
-            onClick={() => {
-              const doc = generatePerformanceReportPDF(filteredSales, shopProducts, currentShop, timeRange);
-              doc.save(`Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`);
-            }}
-            className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 flex items-center gap-2 shadow-lg shadow-teal-500/20"
-          >
-            <Download className="w-3.5 h-3.5" /> Performance Report
-          </button>
-          <button 
-            onClick={() => {
-              const doc = generateInvestorReportPDF(shopSales, shopProducts, currentShop);
-              doc.save(`Investor_Report_${currentShop.shopName}.pdf`);
-            }}
-            className="bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 flex items-center gap-2"
-          >
-            <Share2 className="w-3.5 h-3.5" /> Investor Deck
-          </button>
+          <div className="flex gap-2">
+            <button 
+              onClick={() => {
+                const doc = generatePerformanceReportPDF(filteredSales, shopProducts, currentShop, timeRange);
+                doc.save(`Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`);
+              }}
+              className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 flex items-center gap-2 shadow-lg shadow-teal-500/20"
+            >
+              <Download className="w-3.5 h-3.5" /> Export PDF
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-white dark:bg-[#0c1522] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Revenue</p>
-          <p className="text-2xl font-black text-slate-900 dark:text-white font-mono">SHS {totalRevenue.toLocaleString()}</p>
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Gross Revenue</p>
+          <p className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter">SHS {totalGrossRevenue.toLocaleString()}</p>
+          <p className="text-[9px] text-slate-400 font-bold uppercase mt-2 border-t border-slate-50 dark:border-slate-800 pt-2 flex items-center justify-between">
+            Volume <span>{filteredSales.length} Units</span>
+          </p>
         </div>
-        <div className="bg-white dark:bg-[#0c1522] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm border-l-4 border-l-emerald-500">
-          <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-1">Net Profits</p>
-          <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">SHS {totalNetProfit.toLocaleString()}</p>
+        <div className="bg-slate-900 text-white p-6 rounded-2xl shadow-xl shadow-teal-900/10">
+          <p className="text-[10px] font-black text-teal-400 uppercase tracking-widest mb-1">Net Profits</p>
+          <p className="text-2xl font-black tracking-tighter text-teal-400">SHS {totalNetProfit.toLocaleString()}</p>
+          <p className="text-[9px] text-teal-200/50 font-bold uppercase mt-2 border-t border-white/5 pt-2 flex items-center justify-between">
+            Net Margin <span>{totalGrossRevenue > 0 ? Math.round((totalNetProfit / totalGrossRevenue) * 100) : 0}%</span>
+          </p>
         </div>
         <div className="bg-white dark:bg-[#0c1522] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Highest Sales Volume</p>
-          <p className="text-sm font-black text-slate-900 dark:text-white truncate">{topByVolume?.name || 'N/A'}</p>
-          <p className="text-[10px] font-bold text-slate-400">{topByVolume ? `${topByVolume.value} units sold` : ''}</p>
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Customers</p>
+          <p className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter">{totalCustomers}</p>
+          <p className="text-[9px] text-slate-400 font-bold uppercase mt-2 border-t border-slate-50 dark:border-slate-800 pt-2 flex items-center justify-between">
+            Uniq Reach <span>{Math.round(totalCustomers / (filteredSales.length || 1) * 100)}%</span>
+          </p>
         </div>
-        <div className="bg-white dark:bg-[#0c1522] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Highest Total Margin</p>
-          <p className="text-sm font-black text-slate-900 dark:text-white truncate">{topByMargin?.name || 'N/A'}</p>
-          <p className="text-[10px] font-bold text-slate-400">{topByMargin ? `SHS ${topByMargin.value.toLocaleString()} profit` : ''}</p>
+      </div>
+
+      <div className="bg-white dark:bg-[#0c1522] p-8 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+        <div className="flex items-center justify-between mb-8">
+          <h3 className="font-bold text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2 text-sm">
+            <TrendingUp className="w-4 h-4 text-teal-600" /> Revenue Trajectory ({timeRange})
+          </h3>
+        </div>
+        <div className="h-64">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={trendData}>
+              <defs>
+                <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#0d9488" stopOpacity={0.1}/>
+                  <stop offset="95%" stopColor="#0d9488" stopOpacity={0}/>
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+              <XAxis 
+                dataKey="name" 
+                axisLine={false} 
+                tickLine={false} 
+                tick={{ fontSize: 9, fontWeight: 700, fill: '#94a3b8' }}
+                dy={10}
+              />
+              <YAxis 
+                axisLine={false} 
+                tickLine={false} 
+                tick={{ fontSize: 9, fontWeight: 700, fill: '#94a3b8' }}
+              />
+              <Tooltip 
+                contentStyle={{ 
+                  backgroundColor: '#0f172a', 
+                  border: 'none', 
+                  borderRadius: '12px',
+                  color: '#fff',
+                  fontSize: '10px'
+                }}
+                formatter={(value: any) => [`SHS ${value.toLocaleString()}`, 'Revenue']}
+              />
+              <Area type="monotone" dataKey="revenue" stroke="#0d9488" fillOpacity={1} fill="url(#colorRev)" strokeWidth={3} />
+            </AreaChart>
+          </ResponsiveContainer>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        <div className="bg-white dark:bg-[#0c1522] p-8 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-8">
-            <h3 className="font-bold text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-teal-600" /> Revenue Trajectory
+        <div className="bg-white dark:bg-[#0c1522] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm" id="top-sellers-ranking">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-teal-600" /> Top Sellers
             </h3>
+            <span className="text-[9px] font-bold text-slate-400 border border-slate-100 dark:border-slate-800 px-2 py-0.5 rounded uppercase">By Revenue</span>
           </div>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={revenueData}>
-                <defs>
-                  <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0d9488" stopOpacity={0.1}/>
-                    <stop offset="95%" stopColor="#0d9488" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis 
-                  dataKey="date" 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fontSize: 9, fontWeight: 700, fill: '#94a3b8' }}
-                  dy={10}
-                />
-                <YAxis 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fontSize: 9, fontWeight: 700, fill: '#94a3b8' }}
-                />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: '#0f172a', 
-                    border: 'none', 
-                    borderRadius: '12px',
-                    color: '#fff',
-                    fontSize: '10px'
-                  }}
-                />
-                <Area type="monotone" dataKey="revenue" stroke="#0d9488" fillOpacity={1} fill="url(#colorRev)" strokeWidth={3} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#0c1522] p-8 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-8">
-            <h3 className="font-bold text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
-              <Package className="w-4 h-4 text-amber-500" /> Top Performed Stocks
-            </h3>
-          </div>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <ReBarChart data={productData} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                <XAxis type="number" hide />
-                <YAxis 
-                  dataKey="name" 
-                  type="category" 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fontSize: 9, fontWeight: 700, fill: '#94a3b8' }}
-                  width={100}
-                />
-                <Tooltip 
-                  cursor={{ fill: '#f8fafc' }}
-                  contentStyle={{ 
-                    backgroundColor: '#0f172a', 
-                    border: 'none', 
-                    borderRadius: '12px',
-                    color: '#fff',
-                    fontSize: '10px'
-                  }}
-                />
-                <Bar dataKey="revenue" fill="#f59e0b" radius={[0, 4, 4, 0]} barSize={20} />
-              </ReBarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-[#0c1522] p-8 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm md:col-span-2">
-          <div className="flex items-center justify-between mb-8">
-            <h3 className="font-bold text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-2">
-              <PieChart className="w-4 h-4 text-indigo-500" /> Advanced Insights
-            </h3>
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="space-y-6">
-               <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Profitability Leaders (By Margin)</p>
-                  <div className="space-y-3">
-                    {Object.keys(summaryStats.productStats)
-                      .map(name => ({ name, profit: summaryStats.productStats[name].profit, revenue: summaryStats.productStats[name].revenue }))
-                      .sort((a, b) => b.profit - a.profit)
-                      .slice(0, 3)
-                      .map((p, i) => (
-                        <div key={i} className="flex items-center justify-between p-3 bg-emerald-50/50 dark:bg-emerald-900/10 rounded-xl border border-emerald-100 dark:border-emerald-800/50">
-                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate pr-2">{p.name}</span>
-                          <span className="text-xs font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">SHS {p.profit.toLocaleString()}</span>
-                        </div>
-                      ))}
+          <div className="space-y-4">
+            {topSellers.length > 0 ? topSellers.map((p, idx) => (
+              <div key={p.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-transparent hover:border-teal-500/20">
+                <div className="flex items-center gap-4">
+                  <span className="text-xs font-black text-slate-300 w-5">{idx + 1}</span>
+                  <div>
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[150px]">{p.name}</p>
+                    <p className="text-[10px] text-slate-400 font-medium tracking-wide uppercase">{p.unitsSold} units sold</p>
                   </div>
-               </div>
-               <div>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Volume Leaders (Units Sold)</p>
-                  <div className="space-y-3">
-                    {Object.keys(summaryStats.productStats)
-                      .map(name => ({ name, quantity: summaryStats.productStats[name].quantity }))
-                      .sort((a, b) => b.quantity - a.quantity)
-                      .slice(0, 3)
-                      .map((p, i) => (
-                        <div key={i} className="flex items-center justify-between p-3 bg-blue-50/50 dark:bg-blue-900/10 rounded-xl border border-blue-100 dark:border-blue-800/50">
-                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate pr-2">{p.name}</span>
-                          <span className="text-xs font-black text-blue-600 dark:text-blue-400 whitespace-nowrap">{p.quantity} Units</span>
-                        </div>
-                      ))}
-                  </div>
-               </div>
-            </div>
-            <div className="space-y-4">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Client Value Index</p>
-              <div className="space-y-3">
-                {customerData.map((c, i) => (
-                  <div key={i} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800/50">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600 font-black text-[10px]">
-                        {i + 1}
-                      </div>
-                      <span className="text-sm font-bold text-slate-700 dark:text-slate-200">{c.name}</span>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-sm font-black text-slate-900 dark:text-white">SHS {c.total.toLocaleString()}</p>
-                      <p className="text-[9px] font-bold text-slate-400 uppercase">{c.orders} Orders</p>
-                    </div>
-                  </div>
-                ))}
+                </div>
+                <p className="text-xs font-black text-teal-600 dark:text-emerald-400">SHS {p.revenue.toLocaleString()}</p>
               </div>
-            </div>
+            )) : (
+              <div className="text-center py-12">
+                <Package className="w-8 h-8 text-slate-200 dark:text-slate-700 mx-auto mb-2 opacity-50" />
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">No sales data for this period</p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#0c1522] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm" id="high-margins-ranking">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-2">
+              <Plus className="w-4 h-4 text-indigo-500" /> High Margins
+            </h3>
+            <span className="text-[9px] font-bold text-slate-400 border border-slate-100 dark:border-slate-800 px-2 py-0.5 rounded uppercase">Profit %</span>
+          </div>
+          <div className="space-y-4">
+            {topMargins.length > 0 ? topMargins.map((p, idx) => (
+              <div key={p.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all border border-transparent hover:border-indigo-500/20">
+                <div className="flex items-center gap-4">
+                  <span className="text-xs font-black text-slate-300 w-5">{idx + 1}</span>
+                  <div>
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[150px]">{p.name}</p>
+                    <p className="text-[10px] text-slate-400 font-medium tracking-wide uppercase">Margin: {p.margin.toFixed(1)}%</p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-black text-indigo-500 dark:text-indigo-400">+{((p.price - p.costPrice)).toLocaleString()}</p>
+                  <p className="text-[9px] font-bold text-slate-300 uppercase">Per Unit</p>
+                </div>
+              </div>
+            )) : (
+              <div className="text-center py-12">
+                <AlertTriangle className="w-8 h-8 text-slate-200 dark:text-slate-700 mx-auto mb-2 opacity-50" />
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Insufficient margin data</p>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -2358,7 +2367,9 @@ export const SettingsSection = () => {
     toggleTheme, 
     securitySettings,
     setSecuritySettings,
-    isAdmin
+    isAdmin,
+    resetApp,
+    setAdminPassword
   } = useApp();
 
   const [localProfile, setLocalProfile] = useState<Partial<BusinessProfile>>({
@@ -2373,6 +2384,8 @@ export const SettingsSection = () => {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetPin, setResetPin] = useState('');
   const [resetError, setResetError] = useState(false);
+  const [showPasswordReset, setShowPasswordReset] = useState(false);
+  const [newAdminPassword, setNewAdminPassword] = useState('');
 
   useEffect(() => {
     if (currentShop) {
@@ -2409,10 +2422,9 @@ export const SettingsSection = () => {
     }
   };
 
-  const handleResetData = () => {
+  const handleResetData = async () => {
     if (!securitySettings.pin || resetPin === securitySettings.pin) {
-      localStorage.clear();
-      window.location.reload();
+      await resetApp();
     } else {
       setResetError(true);
       setTimeout(() => {
@@ -2693,10 +2705,51 @@ export const SettingsSection = () => {
             <Shield className="w-4 h-4" /> Security Protocol
           </h3>
           <div className="space-y-8">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">Admin Password</p>
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Used for initial terminal authentication and higher permissions</p>
+                </div>
+                <button 
+                  onClick={() => setShowPasswordReset(!showPasswordReset)}
+                  className="text-[10px] font-black text-teal-600 uppercase tracking-widest hover:underline"
+                >
+                  {showPasswordReset ? 'Cancel' : 'Change Password'}
+                </button>
+              </div>
+              
+              {showPasswordReset && (
+                <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                   <div className="space-y-2">
+                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">New Admin Password</label>
+                      <input 
+                        type="password"
+                        value={newAdminPassword}
+                        onChange={(e) => setNewAdminPassword(e.target.value)}
+                        placeholder="Min 6 characters"
+                        className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
+                      />
+                   </div>
+                   <button 
+                    disabled={newAdminPassword.length < 6}
+                    onClick={() => {
+                      setAdminPassword(newAdminPassword);
+                      setShowPasswordReset(false);
+                      setNewAdminPassword('');
+                    }}
+                    className="w-full bg-slate-900 dark:bg-teal-600 text-white py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
+                   >
+                     Update Credentials
+                   </button>
+                </div>
+              )}
+            </div>
+
             <div className="flex items-center justify-between">
               <div>
                 <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">App Lock Protection</p>
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Secure your data with a mandatory PIN or Biometric check</p>
+                <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Secure your data with a mandatory PIN check</p>
               </div>
               <div 
                 onClick={handleToggleSecurity}
@@ -2873,18 +2926,95 @@ export const SettingsSection = () => {
   );
 };
 
+const SyncAuthView = ({ onClose, onAuthSuccess }: { onClose: () => void, onAuthSuccess: () => void }) => {
+  const { signInWithCredentials } = useApp();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setError(false);
+    const success = await signInWithCredentials(email, password);
+    if (success) {
+      onAuthSuccess();
+    } else {
+      setError(true);
+    }
+    setIsSubmitting(false);
+  };
+
+  return (
+    <motion.div 
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden p-8"
+    >
+      <div className="flex justify-between items-center mb-6">
+        <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Sync Authorization</h3>
+        <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors"><X className="w-5 h-5" /></button>
+      </div>
+      <p className="text-xs text-slate-500 mb-6 font-medium">Please sign in with your administrator credentials to proceed with cloud operations.</p>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-2">
+          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Email Address</label>
+          <input 
+            type="email" 
+            autoFocus
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
+            placeholder="admin@stocksync.com"
+          />
+        </div>
+        <div className="space-y-2">
+          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Master Password</label>
+          <input 
+            type="password" 
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
+            placeholder="••••••••"
+          />
+        </div>
+        {error && (
+          <motion.p 
+            initial={{ opacity: 0, y: -5 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="text-rose-500 text-[10px] font-bold uppercase tracking-wide bg-rose-50 dark:bg-rose-900/20 p-2 rounded flex items-center gap-2"
+          >
+            <AlertTriangle className="w-3 h-3" /> Login Failed: Invalid Credentials
+          </motion.p>
+        )}
+        <button 
+          type="submit"
+          disabled={isSubmitting}
+          className="w-full py-4 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-black text-[10px] uppercase tracking-[0.2em] shadow-lg disabled:opacity-50 transition-all active:scale-95"
+        >
+          {isSubmitting ? 'Authenticating...' : 'Authorize Cloud Sync'}
+        </button>
+      </form>
+    </motion.div>
+  );
+};
+
 // --- SYNC SECTION ---
 export const SyncSection = () => {
-  const { user, isSyncing, syncData, products, sales, orders, shops, isAdmin } = useApp();
+  const { user, isSyncing, syncData, products, sales, orders, shops, isAdmin, signInWithCredentials } = useApp();
   const [activeMode, setActiveMode] = useState<'backup' | 'restore' | 'merge'>('backup');
   const [syncLogs, setSyncLogs] = useState<{msg: string, time: string, type: 'success' | 'info' | 'error'}[]>([]);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
 
   const addLog = (msg: string, type: 'success' | 'info' | 'error' = 'info') => {
     setSyncLogs(prev => [{ msg, time: new Date().toLocaleTimeString(), type }, ...prev].slice(0, 5));
   };
 
-  const handleBackup = async () => {
-    if (!user) return;
+  const triggerBackup = async () => {
     try {
       addLog('Initiating secure backup sequence...', 'info');
       await syncData();
@@ -2894,8 +3024,16 @@ export const SyncSection = () => {
     }
   };
 
-  const handleRestore = async () => {
-    if (!isAdmin) return;
+  const handleBackup = async () => {
+    if (!user) {
+      setPendingAction(() => triggerBackup);
+      setIsAuthModalOpen(true);
+      return;
+    }
+    triggerBackup();
+  };
+
+  const triggerRestore = async () => {
     try {
       addLog('Retrieving cloud fragments...', 'info');
       await syncData();
@@ -2905,8 +3043,29 @@ export const SyncSection = () => {
     }
   };
 
+  const handleRestore = async () => {
+    if (!isAdmin) {
+      setPendingAction(() => triggerRestore);
+      setIsAuthModalOpen(true);
+      return;
+    }
+    triggerRestore();
+  };
+
   const handleMerge = async () => {
-    if (!isAdmin) return;
+    if (!isAdmin) {
+      setPendingAction(() => async () => {
+        try {
+          addLog(`Consolidating data from ${shops.length} outlets...`, 'info');
+          await syncData(); 
+          addLog('Global data merge successful. Redundancies resolved.', 'success');
+        } catch (e) {
+          addLog('Merge conflict: Duplicate SKU detected.', 'error');
+        }
+      });
+      setIsAuthModalOpen(true);
+      return;
+    }
     try {
       addLog(`Consolidating data from ${shops.length} outlets...`, 'info');
       await syncData(); // Simulate merge
@@ -2976,10 +3135,10 @@ export const SyncSection = () => {
 
                   <button 
                     onClick={handleBackup}
-                    disabled={isSyncing || !user}
+                    disabled={isSyncing}
                     className="w-full py-4 bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-700 text-white rounded-xl font-black text-[10px] uppercase tracking-[0.2em] shadow-lg disabled:opacity-50 transition-all active:scale-[0.98]"
                   >
-                    {!user ? 'Sign In to Backup' : isSyncing ? 'Syncing...' : 'Initialize Backup'}
+                    {!user ? 'Connect Account for Backup' : isSyncing ? 'Syncing...' : 'Initialize Backup'}
                   </button>
                 </div>
               )}
@@ -3002,10 +3161,10 @@ export const SyncSection = () => {
 
                   <button 
                     onClick={handleRestore}
-                    disabled={isSyncing || !isAdmin}
+                    disabled={isSyncing}
                     className="w-full py-4 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-black text-[10px] uppercase tracking-[0.2em] shadow-lg disabled:opacity-50 transition-all active:scale-[0.98]"
                   >
-                    {!isAdmin ? 'Restricted to Admins' : isSyncing ? 'Accessing Cloud...' : 'Confirm Restoration'}
+                    {!isAdmin ? 'Admin Sign In Required' : isSyncing ? 'Accessing Cloud...' : 'Confirm Restoration'}
                   </button>
                 </div>
               )}
@@ -3044,10 +3203,10 @@ export const SyncSection = () => {
 
                   <button 
                     onClick={handleMerge}
-                    disabled={isSyncing || !isAdmin}
+                    disabled={isSyncing}
                     className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[10px] uppercase tracking-[0.2em] shadow-lg disabled:opacity-50 transition-all active:scale-[0.98]"
                   >
-                    {!isAdmin ? 'Restricted to Admins' : isSyncing ? 'Merging Clusters...' : 'Consolidate Data'}
+                    {!isAdmin ? 'Admin Sign In Required' : isSyncing ? 'Merging Clusters...' : 'Consolidate Data'}
                   </button>
                 </div>
               )}
@@ -3056,7 +3215,7 @@ export const SyncSection = () => {
 
           <div className="bg-slate-900 dark:bg-slate-800 rounded-2xl p-6 shadow-xl">
              <h4 className="text-[10px] font-black text-emerald-400 uppercase tracking-[0.3em] mb-4">Live Activity Console</h4>
-             <div className="space-y-4 font-mono">
+             <div className="space-y-4">
                 {syncLogs.length === 0 ? (
                   <p className="text-slate-500 text-[11px] italic">No active sync protocols in progress...</p>
                 ) : (
@@ -3108,6 +3267,25 @@ export const SyncSection = () => {
              </button>
           </div>
         </div>
+
+        {/* Sync Authorization Modal */}
+        {isAuthModalOpen && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <SyncAuthView 
+              onClose={() => {
+                setIsAuthModalOpen(false);
+                setPendingAction(null);
+              }}
+              onAuthSuccess={() => {
+                setIsAuthModalOpen(false);
+                if (pendingAction) {
+                  pendingAction();
+                  setPendingAction(null);
+                }
+              }}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

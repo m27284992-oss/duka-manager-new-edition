@@ -6,31 +6,86 @@ import {
   Smartphone, 
   Trash2, 
   CheckCircle2, 
-  AlertCircle,
-  Clock,
-  ChevronRight,
   ShieldCheck,
   ShieldAlert,
-  Server
+  Server,
+  RefreshCw,
+  Clock,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useApp } from '../context/AppContext';
+import { database } from '../database';
+import { Employee } from '../database/models';
+
+const EmployeeList = () => {
+  const [employees, setEmployees] = useState<Employee[]>([]);
+
+  React.useEffect(() => {
+    const subscription = database.get<Employee>('employees').query().observe().subscribe(data => {
+      setEmployees(data);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {employees.map(employee => (
+        <div key={employee.id} className="p-6 bg-white dark:bg-[#0c1522] rounded-3xl border border-slate-100 dark:border-slate-800 hover:shadow-xl transition-all group">
+          <div className="flex items-start justify-between mb-4">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center">
+                <span className="text-xl font-black text-slate-400 group-hover:text-teal-600 transition-colors">
+                  {employee.name.charAt(0)}
+                </span>
+              </div>
+              <div>
+                <h4 className="font-black text-slate-900 dark:text-white uppercase tracking-tight">{employee.name}</h4>
+                <p className="text-xs text-slate-400 font-medium">{employee.email} • {employee.contact}</p>
+              </div>
+            </div>
+            <span className="px-2 py-1 bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 text-[8px] font-black uppercase rounded-lg">
+              {employee.role}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2 mb-6">
+                 {/* permissions is JSON string, need to parse */}
+                 {JSON.parse(employee.permissions || '[]').map((perm: string) => (
+                   <span key={perm} className="px-3 py-1 bg-slate-50 dark:bg-slate-800 text-slate-500 text-[9px] font-bold rounded-full">
+                     {perm}
+                   </span>
+                 ))}
+               </div>
+          <div className="flex items-center justify-between pt-4 border-t border-slate-50 dark:border-slate-800">
+            <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400">
+              <Smartphone className="w-3.5 h-3.5" />
+              Connected Devices
+            </div>
+            <div className="flex items-center gap-2">
+              <button className="p-2 text-slate-400 hover:text-teal-600 transition-colors">
+                <Shield className="w-4 h-4" />
+              </button>
+              <button 
+                onClick={() => database.write(async () => await employee.destroyPermanently())}
+                className="p-2 text-slate-400 hover:text-red-500 transition-colors">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 export const AccountsAndPermissions = () => {
   const { isAdmin } = useApp();
   const [activeSubTab, setActiveSubTab] = useState<'employees' | 'devices' | 'permissions'>('employees');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
-  // Mock data for now, will connect to WatermelonDB models later
-  const employees = [
-    { id: '1', name: 'John Doe', email: 'john@example.com', role: 'Staff', permissions: ['Sales', 'Stock view'], status: 'Active', devices: 1 },
-    { id: '2', name: 'Sarah Smith', email: 'sarah@example.com', role: 'Manager', permissions: ['Sales', 'Stock edit', 'Reports'], status: 'Active', devices: 1 },
-  ];
-
+  // Still mocking devices for now as no device model is defined in schema
   const devices = [
-    { id: 'd1', name: "John's Samsung S21", owner: 'John Doe', type: 'Employee Device', lastSync: '10 mins ago', status: 'Synced' },
-    { id: 'd2', name: "Sarah's iPhone 13", owner: 'Sarah Smith', type: 'Employee Device', lastSync: '2 hours ago', status: 'Pending' },
-    { id: 'd3', name: "Main POS Tablet", owner: 'Owner', type: 'Main Device', lastSync: 'Online', status: 'Synced' },
+    { id: 'd1', name: "Main POS Tablet", owner: 'Owner', type: 'Main Device', lastSync: 'Online', status: 'Synced' },
   ];
 
   if (!isAdmin) {
@@ -41,7 +96,24 @@ export const AccountsAndPermissions = () => {
         </div>
         <h2 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tight mb-2">Access Denied</h2>
         <p className="text-slate-500 dark:text-slate-400 max-w-sm mb-6">Only the business owner can manage accounts and device permissions.</p>
-        <button className="px-8 py-3 bg-slate-900 dark:bg-white dark:text-slate-900 text-white rounded-xl font-black text-xs uppercase tracking-[0.2em]">Contact Admin</button>
+        <div className="flex gap-4">
+           <button 
+             onClick={() => window.location.reload()}
+             className="px-8 py-3 bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white rounded-xl font-black text-xs uppercase tracking-[0.2em]"
+           >
+             Go Back
+           </button>
+           <button 
+             onClick={() => {
+               // This will trigger the LockScreen via NavigationManager in App.tsx
+               localStorage.removeItem('stockSync_user');
+               window.location.reload();
+             }}
+             className="px-8 py-3 bg-teal-600 text-white rounded-xl font-black text-xs uppercase tracking-[0.2em] shadow-lg shadow-teal-500/20"
+           >
+             Sign In as Admin
+           </button>
+        </div>
       </div>
     );
   }
@@ -55,7 +127,7 @@ export const AccountsAndPermissions = () => {
             <Users className="w-8 h-8 opacity-40" />
             <span className="px-3 py-1 bg-white/20 rounded-full text-[10px] font-black uppercase tracking-widest">Team</span>
           </div>
-          <h3 className="text-3xl font-black mb-1">{employees.length + 1}</h3>
+          <h3 className="text-3xl font-black mb-1">2</h3>
           <p className="text-teal-100 text-[10px] font-bold uppercase tracking-wider">Total Active Users</p>
         </div>
         <div className="p-6 bg-slate-900 dark:bg-[#1a2c44] rounded-3xl text-white">
@@ -119,51 +191,7 @@ export const AccountsAndPermissions = () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {employees.map(employee => (
-                  <div key={employee.id} className="p-6 bg-white dark:bg-[#0c1522] rounded-3xl border border-slate-100 dark:border-slate-800 hover:shadow-xl transition-all group">
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center">
-                          <span className="text-xl font-black text-slate-400 group-hover:text-teal-600 transition-colors">
-                            {employee.name.charAt(0)}
-                          </span>
-                        </div>
-                        <div>
-                          <h4 className="font-black text-slate-900 dark:text-white uppercase tracking-tight">{employee.name}</h4>
-                          <p className="text-xs text-slate-400 font-medium">{employee.email}</p>
-                        </div>
-                      </div>
-                      <span className="px-2 py-1 bg-teal-50 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400 text-[8px] font-black uppercase rounded-lg">
-                        {employee.role}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2 mb-6">
-                      {employee.permissions.map(perm => (
-                        <span key={perm} className="px-3 py-1 bg-slate-50 dark:bg-slate-800 text-slate-500 text-[9px] font-bold rounded-full">
-                          {perm}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center justify-between pt-4 border-t border-slate-50 dark:border-slate-800">
-                      <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400">
-                        <Smartphone className="w-3.5 h-3.5" />
-                        {employee.devices} Connected Device
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button className="p-2 text-slate-400 hover:text-teal-600 transition-colors">
-                          <Shield className="w-4 h-4" />
-                        </button>
-                        <button className="p-2 text-slate-400 hover:text-red-500 transition-colors">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <EmployeeList />
             </div>
           )}
 
@@ -231,6 +259,106 @@ export const AccountsAndPermissions = () => {
           )}
         </motion.div>
       </AnimatePresence>
+
+      <AddEmployeeModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} />
+    </div>
+  );
+};
+
+const AddEmployeeModal = ({ isOpen, onClose }: { isOpen: boolean, onClose: () => void }) => {
+  const { currentShopId } = useApp();
+  const [formData, setFormData] = useState({
+    name: '',
+    email: '',
+    contact: '',
+    role: 'employee' as 'owner' | 'employee',
+    password: ''
+  });
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (formData.name && formData.email && currentShopId) {
+      await database.write(async () => {
+        await database.get<Employee>('employees').create(employee => {
+          employee.uid = Math.random().toString(36).substring(7);
+          employee.name = formData.name;
+          employee.email = formData.email;
+          employee.contact = formData.contact;
+          employee.role = formData.role;
+          employee.permissions = JSON.stringify(['Sales', 'Products view']);
+          employee.shopId = currentShopId;
+        });
+      });
+      onClose();
+      setFormData({ name: '', email: '', contact: '', role: 'employee', password: '' });
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.95 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden"
+      >
+        <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <h3 className="font-black text-slate-900 dark:text-white uppercase tracking-tight">Add New Employee</h3>
+          <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 transition-colors">
+            <X className="w-6 h-6" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Full Name</label>
+            <input 
+              required
+              type="text" 
+              value={formData.name}
+              onChange={e => setFormData({...formData, name: e.target.value})}
+              className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Email Address</label>
+            <input 
+              required
+              type="email" 
+              value={formData.email}
+              onChange={e => setFormData({...formData, email: e.target.value})}
+              className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Contact Number</label>
+            <input 
+              required
+              type="tel" 
+              value={formData.contact}
+              onChange={e => setFormData({...formData, contact: e.target.value})}
+              placeholder="e.g. +256 700 000 000"
+              className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Temporary Password</label>
+            <input 
+              required
+              type="password" 
+              value={formData.password}
+              onChange={e => setFormData({...formData, password: e.target.value})}
+              className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
+            />
+          </div>
+          <button 
+            type="submit"
+            className="w-full bg-teal-600 hover:bg-teal-700 text-white rounded-xl py-3.5 font-black uppercase tracking-[0.2em] text-[10px] shadow-xl shadow-teal-500/20 transition-all active:scale-95 mt-4"
+          >
+            Create Staff Account
+          </button>
+        </form>
+      </motion.div>
     </div>
   );
 };

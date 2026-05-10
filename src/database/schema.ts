@@ -1,7 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export const schema = appSchema({
-  version: 1,
+  version: 3,
   tables: [
     tableSchema({
       name: 'inventory',
@@ -11,11 +11,12 @@ export const schema = appSchema({
         { name: 'category', type: 'string' },
         { name: 'quantity', type: 'number' },
         { name: 'min_stock_level', type: 'number' },
+        { name: 'expiry_date', type: 'string', isOptional: true },
         { name: 'price', type: 'number' },
         { name: 'cost_price', type: 'number' },
         { name: 'unit', type: 'string' },
         { name: 'shop_id', type: 'string', isIndexed: true },
-        { name: 'sync_status', type: 'string', isIndexed: true }, // 'synced', 'pending'
+        { name: 'status', type: 'string', isIndexed: true }, // 'synced', 'pending'
         { name: 'created_at', type: 'number' },
         { name: 'updated_at', type: 'number' },
       ],
@@ -31,7 +32,7 @@ export const schema = appSchema({
         { name: 'sold_by', type: 'string', isIndexed: true },
         { name: 'date', type: 'string' },
         { name: 'shop_id', type: 'string', isIndexed: true },
-        { name: 'sync_status', type: 'string', isIndexed: true },
+        { name: 'status', type: 'string', isIndexed: true },
         { name: 'created_at', type: 'number' },
       ],
     }),
@@ -41,6 +42,7 @@ export const schema = appSchema({
         { name: 'uid', type: 'string', isIndexed: true },
         { name: 'name', type: 'string' },
         { name: 'email', type: 'string' },
+        { name: 'contact', type: 'string' },
         { name: 'role', type: 'string' }, // 'owner', 'employee'
         { name: 'permissions', type: 'string' }, // JSON stringified array
         { name: 'shop_id', type: 'string', isIndexed: true },

@@ -76,7 +76,7 @@ class P2PSyncService {
               sale.soldBy = saleData.soldBy;
               sale.date = saleData.date;
               sale.shopId = saleData.shopId;
-              sale.syncStatus = 'pending'; // Still needs cloud sync
+              sale.status = 'pending'; // Still needs cloud sync
             });
           }
         });
@@ -93,7 +93,7 @@ class P2PSyncService {
 
   private async pushPendingSales(conn: DataConnection) {
     const pendingSales = await database.get<Sale>('sales')
-      .query(Q.where('sync_status', 'pending'))
+      .query(Q.where('status', 'pending'))
       .fetch();
 
     if (pendingSales.length > 0) {

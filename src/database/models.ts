@@ -9,11 +9,12 @@ export class Inventory extends Model {
   @text('category') category!: string;
   @field('quantity') quantity!: number;
   @field('min_stock_level') minStockLevel!: number;
+  @text('expiry_date') expiryDate!: string | null;
   @field('price') price!: number;
   @field('cost_price') costPrice!: number;
   @text('unit') unit!: string;
   @text('shop_id') shopId!: string;
-  @text('sync_status') syncStatus!: 'synced' | 'pending';
+  @text('status') status!: 'synced' | 'pending';
   @readonly @date('created_at') createdAt!: Date;
   @readonly @date('updated_at') updatedAt!: Date;
 }
@@ -29,7 +30,7 @@ export class Sale extends Model {
   @text('sold_by') soldBy!: string;
   @text('date') date!: string;
   @text('shop_id') shopId!: string;
-  @text('sync_status') syncStatus!: 'synced' | 'pending';
+  @text('status') status!: 'synced' | 'pending';
   @readonly @date('created_at') createdAt!: Date;
 }
 
@@ -39,6 +40,7 @@ export class Employee extends Model {
   @text('uid') uid!: string;
   @text('name') name!: string;
   @text('email') email!: string;
+  @text('contact') contact!: string;
   @text('role') role!: 'owner' | 'employee';
   @text('permissions') permissions!: string; // JSON string
   @text('shop_id') shopId!: string;

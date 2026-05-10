@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { database } from '../database';
 
 export type UserProfile = 'retailer';
 
@@ -73,6 +74,7 @@ export interface BusinessProfile {
 export interface SecuritySettings {
   isLocked: boolean;
   pin: string | null;
+  adminPassword?: string | null;
   biometricsEnabled: boolean;
 }
 
@@ -117,6 +119,12 @@ interface AppContextType {
   currentShop: BusinessProfile | undefined;
   securitySettings: SecuritySettings;
   setSecuritySettings: (settings: SecuritySettings) => void;
+  isAuthenticated: boolean;
+  setIsAuthenticated: (val: boolean) => void;
+  resetApp: () => Promise<void>;
+  adminSignIn: (password: string) => Promise<boolean>;
+  signInWithCredentials: (email: string, password: string) => Promise<boolean>;
+  setAdminPassword: (password: string) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -180,6 +188,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     setUser(null);
     localStorage.removeItem('stockSync_user');
+    setIsAuthenticated(false);
   };
 
   const syncData = async () => {
@@ -265,9 +274,104 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return saved ? JSON.parse(saved) : {
       isLocked: false,
       pin: null,
+      adminPassword: null,
       biometricsEnabled: false
     };
   });
+
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    return !securitySettings.pin && !securitySettings.adminPassword; // If no PIN/Password, start authenticated
+  });
+
+  const adminSignIn = async (password: string) => {
+    // Check against stored admin password or fallback to default for first run
+    const targetPassword = securitySettings.adminPassword || 'admin123';
+    
+    if (password === targetPassword) {
+      const mockUser: User = {
+        uid: 'admin-0',
+        email: 'admin@stocksync.com',
+        displayName: 'Owner',
+        role: 'admin',
+        isOnline: true
+      };
+      setUser(mockUser);
+      localStorage.setItem('stockSync_user', JSON.stringify(mockUser));
+      setIsAuthenticated(true);
+      return true;
+    }
+    return false;
+  };
+
+  const signInWithCredentials = async (email: string, password: string) => {
+    const targetPassword = securitySettings.adminPassword || 'admin123';
+    if (email.includes('@') && password === targetPassword) {
+      const mockUser: User = {
+        uid: `user-${Math.random().toString(36).substr(2, 5)}`,
+        email: email,
+        displayName: email.split('@')[0],
+        role: 'admin',
+        isOnline: true
+      };
+      setUser(mockUser);
+      localStorage.setItem('stockSync_user', JSON.stringify(mockUser));
+      setIsAuthenticated(true);
+      return true;
+    }
+    return false;
+  };
+
+  const setAdminPassword = (password: string) => {
+    setSecuritySettings(prev => ({
+      ...prev,
+      adminPassword: password
+    }));
+  };
+
+  const resetApp = async () => {
+    try {
+      // Clear data states immediately
+      setProducts([]);
+      setSales([]);
+      setOrders([]);
+      setEmployees([]);
+      setShops(initialShops);
+      setCurrentShopId('shop-1');
+      setUser(null);
+      setSecuritySettings({
+        isLocked: false,
+        pin: null,
+        adminPassword: null,
+        biometricsEnabled: false
+      });
+      setIsAuthenticated(false);
+
+      // Clear WatermelonDB if method exists
+      const db = database as any;
+      if (typeof db.unsafeClearDatabase === 'function') {
+        await db.unsafeClearDatabase();
+      } else {
+        console.warn('unsafeClearDatabase not found, clearing IndexedDB fallback');
+        if (window.indexedDB) {
+          window.indexedDB.deleteDatabase('StockSyncDB');
+        }
+      }
+
+      // Clear localStorage
+      localStorage.clear();
+      
+      // Force a page reload to reset all states to defaults
+      window.location.reload();
+      
+      return Promise.resolve();
+    } catch (error) {
+      console.error('Reset failed:', error);
+      // Fallback: still clear localStorage and reload as best effort
+      localStorage.clear();
+      window.location.reload();
+      return Promise.resolve();
+    }
+  };
 
   const [activeTab, setActiveTab] = useState('dashboard');
 
@@ -397,7 +501,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addOrder, addSale, updateSale,
       employees, addEmployee, deleteEmployee,
       shops, currentShopId, setShops, setCurrentShopId, addShop, updateShop, deleteShop, currentShop,
-      securitySettings, setSecuritySettings
+      securitySettings, setSecuritySettings,
+      isAuthenticated, setIsAuthenticated,
+      resetApp, adminSignIn, signInWithCredentials, setAdminPassword
     }}>
       {children}
     </AppContext.Provider>
