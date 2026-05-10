@@ -297,11 +297,11 @@ const AddEmployeeModal = ({ isOpen, onClose }: { isOpen: boolean, onClose: () =>
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[100] overflow-y-auto px-4 py-8 bg-slate-950/60 backdrop-blur-sm flex justify-center">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden"
+        className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden my-auto"
       >
         <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <h3 className="font-black text-slate-900 dark:text-white uppercase tracking-tight">Add New Employee</h3>
@@ -309,54 +309,58 @@ const AddEmployeeModal = ({ isOpen, onClose }: { isOpen: boolean, onClose: () =>
             <X className="w-6 h-6" />
           </button>
         </div>
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="space-y-1">
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Full Name</label>
-            <input 
-              required
-              type="text" 
-              value={formData.name}
-              onChange={e => setFormData({...formData, name: e.target.value})}
-              className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
-            />
+        <form onSubmit={handleSubmit}>
+          <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Full Name</label>
+              <input 
+                required
+                type="text" 
+                value={formData.name}
+                onChange={e => setFormData({...formData, name: e.target.value})}
+                className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Email Address</label>
+              <input 
+                required
+                type="email" 
+                value={formData.email}
+                onChange={e => setFormData({...formData, email: e.target.value})}
+                className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Contact Number</label>
+              <input 
+                required
+                type="tel" 
+                value={formData.contact}
+                onChange={e => setFormData({...formData, contact: e.target.value})}
+                placeholder="e.g. +256 700 000 000"
+                className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Temporary Password</label>
+              <input 
+                required
+                type="password" 
+                value={formData.password}
+                onChange={e => setFormData({...formData, password: e.target.value})}
+                className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Email Address</label>
-            <input 
-              required
-              type="email" 
-              value={formData.email}
-              onChange={e => setFormData({...formData, email: e.target.value})}
-              className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
-            />
+          <div className="p-6 border-t border-slate-100 dark:border-slate-800">
+            <button 
+              type="submit"
+              className="w-full bg-teal-600 hover:bg-teal-700 text-white rounded-xl py-3.5 font-black uppercase tracking-[0.2em] text-[10px] shadow-xl shadow-teal-500/20 transition-all active:scale-95"
+            >
+              Create Staff Account
+            </button>
           </div>
-          <div className="space-y-1">
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Contact Number</label>
-            <input 
-              required
-              type="tel" 
-              value={formData.contact}
-              onChange={e => setFormData({...formData, contact: e.target.value})}
-              placeholder="e.g. +256 700 000 000"
-              className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Temporary Password</label>
-            <input 
-              required
-              type="password" 
-              value={formData.password}
-              onChange={e => setFormData({...formData, password: e.target.value})}
-              className="w-full bg-slate-50 dark:bg-slate-800 px-4 py-3 rounded-xl border-none outline-none focus:ring-2 focus:ring-teal-500 transition-all font-bold text-slate-900 dark:text-white"
-            />
-          </div>
-          <button 
-            type="submit"
-            className="w-full bg-teal-600 hover:bg-teal-700 text-white rounded-xl py-3.5 font-black uppercase tracking-[0.2em] text-[10px] shadow-xl shadow-teal-500/20 transition-all active:scale-95 mt-4"
-          >
-            Create Staff Account
-          </button>
         </form>
       </motion.div>
     </div>
