@@ -12,6 +12,16 @@
 }
 
 @layer base {
+  * {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  input, textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  
   body {
     @apply bg-[#fcfaf5] text-slate-900 transition-colors duration-300;
   }
@@ -20,6 +30,13 @@
     @apply bg-[#050a11] text-slate-100;
   }
 }
+
+.scroll-container {
+  -webkit-overflow-scrolling: touch;
+}
+
+.header { padding-top: env(safe-area-inset-top); }
+.bottom-nav { padding-bottom: env(safe-area-inset-bottom); }
 
 .dark .dashboard-card {
   @apply bg-[#0c1522] border-slate-800/50;

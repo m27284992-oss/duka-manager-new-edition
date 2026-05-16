@@ -1,7 +1,25 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { database } from '../database';
+import { PERMISSIONS, Role } from '../constants';
+import * as firebase from '../services/firebase';
+import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+import { 
+  doc, 
+  getDoc, 
+  setDoc, 
+  updateDoc, 
+  deleteDoc, 
+  onSnapshot, 
+  collection, 
+  query, 
+  where, 
+  getDocs, 
+  serverTimestamp,
+  getDocFromServer 
+} from 'firebase/firestore';
+import { handleFirestoreError, OperationType } from '../services/firebase';
 
-export type UserProfile = 'retailer';
+export type UserProfile = 'retail' | 'service';
 
 export interface Product {
   id: string;
@@ -52,14 +70,36 @@ export interface Sale {
   date: string;
 }
 
-export type UserRole = 'admin' | 'staff';
+export type UserRole = 'owner' | 'manager' | 'staff';
+
+export interface Expense {
+  id: string;
+  shopId: string;
+  category: 'Operating' | 'Misc' | 'Purchase';
+  description: string;
+  amount: number;
+  date: string;
+  recordedBy: string;
+}
+
+export interface Booking {
+  id: string;
+  shopId: string;
+  clientName: string;
+  serviceOrProduct: string;
+  date: string;
+  time: string;
+  amount: number; // total amount
+  depositAmount?: number;
+  status: 'pending' | 'completed' | 'cancelled';
+  paymentStatus: 'paid' | 'unpaid' | 'deposit';
+  recordedBy: string;
+}
 
 export interface User {
-  uid: string;
-  email: string;
-  displayName: string;
+  id: string;
+  name: string;
   role: UserRole;
-  isOnline: boolean;
 }
 
 export interface BusinessProfile {
@@ -75,6 +115,7 @@ export interface SecuritySettings {
   isLocked: boolean;
   pin: string | null;
   adminPassword?: string | null;
+  adminProtectionEnabled?: boolean;
   biometricsEnabled: boolean;
 }
 
@@ -83,7 +124,10 @@ interface AppContextType {
   toggleTheme: () => void;
   profile: UserProfile;
   setProfile: (profile: UserProfile) => void;
-  user: User | null;
+  currentUser: User | null;
+  setCurrentUser: (user: User | null) => void;
+  // Deprecated user properties to remove safely
+  user: any;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   isAdmin: boolean;
@@ -95,6 +139,10 @@ interface AppContextType {
   setOrders: (orders: Order[]) => void;
   sales: Sale[];
   setSales: (sales: Sale[]) => void;
+  expenses: Expense[];
+  setExpenses: (expenses: Expense[]) => void;
+  bookings: Booking[];
+  setBookings: (bookings: Booking[]) => void;
   activeTab: string;
   setActiveTab: (tab: string) => void;
   categories: string[];
@@ -106,9 +154,20 @@ interface AppContextType {
   addOrder: (order: Omit<Order, 'id'>) => void;
   addSale: (sale: Omit<Sale, 'id' | 'shopId'>) => void;
   updateSale: (id: string, updates: Partial<Sale>) => void;
+  addExpense: (expense: Omit<Expense, 'id' | 'shopId'>) => void;
+  updateExpense: (id: string, updates: Partial<Expense>) => void;
+  deleteExpense: (id: string) => void;
+  addBooking: (booking: Omit<Booking, 'id' | 'shopId'>) => void;
+  updateBooking: (id: string, updates: Partial<Booking>) => void;
+  deleteBooking: (id: string) => void;
   employees: any[];
   addEmployee: (employee: any) => void;
+  updateEmployee: (id: string, updates: Partial<any>) => Promise<void>;
   deleteEmployee: (id: string) => void;
+  roles: Role[];
+  addRole: (role: Role) => void;
+  updateRole: (role: Role) => void;
+  deleteRole: (id: string) => void;
   shops: BusinessProfile[];
   currentShopId: string;
   setShops: (shops: BusinessProfile[]) => void;
@@ -121,10 +180,13 @@ interface AppContextType {
   setSecuritySettings: (settings: SecuritySettings) => void;
   isAuthenticated: boolean;
   setIsAuthenticated: (val: boolean) => void;
+  googleUser: FirebaseUser | null;
   resetApp: () => Promise<void>;
   adminSignIn: (password: string) => Promise<boolean>;
   signInWithCredentials: (email: string, password: string) => Promise<boolean>;
   setAdminPassword: (password: string) => void;
+  setAdminProtectionEnabled: (enabled: boolean) => void;
+  isAuthReady: boolean;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -149,62 +211,137 @@ const initialSales: Sale[] = [
 const initialShops: BusinessProfile[] = [
   {
     id: 'shop-1',
-    shopName: 'Main Retail Outlet',
-    ownerName: 'Admin User',
-    ownerEmail: 'admin@stocksync.com',
-    location: 'Central Plaza, Kampala',
-    type: 'retailer'
+    shopName: 'Dduka Main Shop',
+    ownerName: 'Dduka Owner',
+    ownerEmail: 'owner@ddukamanager.com',
+    location: 'Central Plaza',
+    type: 'retail'
   }
 ];
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = localStorage.getItem('stockSync_theme');
+    const saved = localStorage.getItem('ddukaManager_theme');
     return (saved as 'light' | 'dark') || 'light';
   });
 
-  const [user, setUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('stockSync_user');
+  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    const saved = localStorage.getItem('ddukaManager_currentUser');
     return saved ? JSON.parse(saved) : null;
   });
 
-  const [isSyncing, setIsSyncing] = useState(false);
+  const [googleUser, setGoogleUser] = useState<FirebaseUser | null>(null);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [isAuthenticatedState, setIsAuthenticatedState] = useState(false);
 
-  const isAdmin = user?.role === 'admin';
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(firebase.auth, async (user) => {
+      setGoogleUser(user);
+      setIsAuthenticatedState(!!user);
+      setIsAuthReady(true);
+      
+      if (user) {
+        // Data loading is now handled by a single useEffect below
+      } else {
+        // Clear data if signed out
+        setShops(initialShops);
+        setEmployees([]);
+        setCurrentUser(null);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const loadBusinessData = async (ownerId: string) => {
+    const bizPath = `businesses/${ownerId}`;
+    try {
+      const bizRef = doc(firebase.db, 'businesses', ownerId);
+      const bizSnap = await getDoc(bizRef);
+      
+      if (bizSnap.exists()) {
+        const branchesRef = collection(firebase.db, 'businesses', ownerId, 'branches');
+        const branchesSnap = await getDocs(branchesRef);
+        const branches = branchesSnap.docs.map(d => ({ id: d.id, ...d.data() } as BusinessProfile));
+        if (branches.length > 0) setShops(branches);
+
+        const staffRef = collection(firebase.db, 'businesses', ownerId, 'staff');
+        const staffSnap = await getDocs(staffRef);
+        const staff = staffSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        setEmployees(staff);
+      } else {
+        // First time setup - create default business and branch
+        const defaultBiz = {
+          ownerId,
+          ownerEmail: firebase.auth.currentUser?.email || '',
+          name: 'My Business',
+          createdAt: new Date().toISOString()
+        };
+        await setDoc(bizRef, defaultBiz);
+        
+        const defaultBranch = {
+          businessId: ownerId,
+          shopName: 'Main Shop',
+          ownerName: 'Owner',
+          ownerEmail: firebase.auth.currentUser?.email || '',
+          type: 'retail' as UserProfile,
+          location: '',
+        };
+        const branchRef = doc(collection(firebase.db, 'businesses', ownerId, 'branches'));
+        await setDoc(branchRef, defaultBranch);
+        setShops([{ id: branchRef.id, ...defaultBranch } as BusinessProfile]);
+        setCurrentShopId(branchRef.id);
+
+        // Add owner as a staff member with a default PIN
+        const ownerStaff = {
+          businessId: ownerId,
+          name: 'Owner',
+          role: 'owner',
+          pin: '0000',
+          status: 'Active'
+        };
+        const staffRef = doc(collection(firebase.db, 'businesses', ownerId, 'staff'));
+        await setDoc(staffRef, ownerStaff);
+        setEmployees([{ id: staffRef.id, ...ownerStaff }]);
+      }
+    } catch (error) {
+      // Only report if it's not a common initialization error
+      if (error instanceof Error && error.message.includes('insufficient')) {
+        handleFirestoreError(error, OperationType.GET, bizPath);
+      }
+    }
+  };
+
+  const isAdmin = currentUser?.role === 'owner';
 
   const signIn = async () => {
-    // Simulated Google Sign In
-    const mockUser: User = {
-      uid: 'mock-123',
-      email: 'admin@stocksync.com',
-      displayName: 'Admin User',
-      role: 'admin',
-      isOnline: true
-    };
-    setUser(mockUser);
-    localStorage.setItem('stockSync_user', JSON.stringify(mockUser));
+    try {
+      await firebase.signInWithGoogle();
+    } catch (error) {
+      console.error('Sign in failed:', error);
+    }
+  };
+  
+  const signOut = async () => {
+    await firebase.signOut();
+    setCurrentUser(null);
+    localStorage.removeItem('ddukaManager_currentUser');
+    setIsAuthenticatedState(false);
   };
 
-  const signOut = async () => {
-    setUser(null);
-    localStorage.removeItem('stockSync_user');
-    setIsAuthenticated(false);
-  };
+  useEffect(() => {
+    if (currentUser) {
+      localStorage.setItem('ddukaManager_currentUser', JSON.stringify(currentUser));
+      syncData();
+    }
+  }, [currentUser]);
 
   const syncData = async () => {
-    if (!user || !currentShopId) return;
+    if (!currentUser || !currentShopId) return;
     setIsSyncing(true);
     try {
-      // 1. Initialize and run P2P sync (simulation)
-      const { p2pSyncService } = await import('../services/p2pSyncService');
-      p2pSyncService.initialize(currentShopId, isAdmin);
-      
-      // 2. Trigger cloud sync if online
+      // Trigger cloud sync if online
       const { syncWithCloud } = await import('../services/cloudSyncService');
       await syncWithCloud();
-      
-      // Simulate some processing time
-      await new Promise(resolve => setTimeout(resolve, 1500));
     } catch (error) {
       console.error('Sync failed:', error);
     } finally {
@@ -213,12 +350,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const [profile, setProfile] = useState<UserProfile>(() => {
-    const saved = localStorage.getItem('stockSync_profile');
-    return (saved as UserProfile) || 'retailer';
+    const saved = localStorage.getItem('ddukaManager_profile');
+    return (saved as UserProfile) || 'retail';
   });
 
   useEffect(() => {
-    localStorage.setItem('stockSync_theme', theme);
+    localStorage.setItem('ddukaManager_theme', theme);
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
@@ -229,31 +366,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const toggleTheme = () => setTheme(prev => prev === 'light' ? 'dark' : 'light');
 
   const [products, setProducts] = useState<Product[]>(() => {
-    const saved = localStorage.getItem('stockSync_products');
-    return saved ? JSON.parse(saved) : initialProducts;
+    const saved = localStorage.getItem('ddukaManager_products');
+    const parsed = saved ? JSON.parse(saved) : initialProducts;
+    // Ensure uniqueness by ID
+    const unique = new Map();
+    parsed.forEach((p: Product) => {
+      if (p.id) unique.set(p.id, p);
+    });
+    return Array.from(unique.values());
   });
 
   const [orders, setOrders] = useState<Order[]>(() => {
-    const saved = localStorage.getItem('stockSync_orders');
+    const saved = localStorage.getItem('ddukaManager_orders');
     return saved ? JSON.parse(saved) : initialOrders;
   });
 
   const [sales, setSales] = useState<Sale[]>(() => {
-    const saved = localStorage.getItem('stockSync_sales');
+    const saved = localStorage.getItem('ddukaManager_sales');
     return saved ? JSON.parse(saved) : initialSales;
   });
 
+  const [expenses, setExpenses] = useState<Expense[]>(() => {
+    const saved = localStorage.getItem('ddukaManager_expenses');
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const [bookings, setBookings] = useState<Booking[]>(() => {
+    const saved = localStorage.getItem('ddukaManager_bookings');
+    return saved ? JSON.parse(saved) : [];
+  });
+
   const [shops, setShops] = useState<BusinessProfile[]>(() => {
-    const saved = localStorage.getItem('stockSync_shops');
+    const saved = localStorage.getItem('ddukaManager_shops');
     return saved ? JSON.parse(saved) : initialShops;
   });
 
   const [currentShopId, setCurrentShopId] = useState<string>(() => {
-    const saved = localStorage.getItem('stockSync_currentShopId');
+    const saved = localStorage.getItem('ddukaManager_currentShopId');
     return saved || 'shop-1';
   });
 
   const currentShop = shops.find(s => s.id === currentShopId) || shops[0];
+
+  const [isSyncing, setIsSyncing] = useState(false);
 
   useEffect(() => {
     if (currentShop) {
@@ -262,63 +417,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [currentShop]);
 
   useEffect(() => {
-    localStorage.setItem('stockSync_shops', JSON.stringify(shops));
+    localStorage.setItem('ddukaManager_shops', JSON.stringify(shops));
   }, [shops]);
 
   useEffect(() => {
-    localStorage.setItem('stockSync_currentShopId', currentShopId);
+    localStorage.setItem('ddukaManager_currentShopId', currentShopId);
   }, [currentShopId]);
 
   const [securitySettings, setSecuritySettings] = useState<SecuritySettings>(() => {
-    const saved = localStorage.getItem('stockSync_securitySettings');
+    const saved = localStorage.getItem('ddukaManager_securitySettings');
     return saved ? JSON.parse(saved) : {
       isLocked: false,
       pin: null,
       adminPassword: null,
+      adminProtectionEnabled: false,
       biometricsEnabled: false
     };
   });
 
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return !securitySettings.pin && !securitySettings.adminPassword; // If no PIN/Password, start authenticated
+  useEffect(() => {
+    localStorage.setItem('ddukaManager_securitySettings', JSON.stringify(securitySettings));
+  }, [securitySettings]);
+
+  const [isAuthenticatedOld, setIsAuthenticatedOld] = useState(() => {
+    return false; // Deprecated
   });
 
   const adminSignIn = async (password: string) => {
-    // Check against stored admin password or fallback to default for first run
-    const targetPassword = securitySettings.adminPassword || 'admin123';
-    
-    if (password === targetPassword) {
-      const mockUser: User = {
-        uid: 'admin-0',
-        email: 'admin@stocksync.com',
-        displayName: 'Owner',
-        role: 'admin',
-        isOnline: true
-      };
-      setUser(mockUser);
-      localStorage.setItem('stockSync_user', JSON.stringify(mockUser));
-      setIsAuthenticated(true);
-      return true;
-    }
-    return false;
+    return false; // Deprecated
   };
 
   const signInWithCredentials = async (email: string, password: string) => {
-    const targetPassword = securitySettings.adminPassword || 'admin123';
-    if (email.includes('@') && password === targetPassword) {
-      const mockUser: User = {
-        uid: `user-${Math.random().toString(36).substr(2, 5)}`,
-        email: email,
-        displayName: email.split('@')[0],
-        role: 'admin',
-        isOnline: true
-      };
-      setUser(mockUser);
-      localStorage.setItem('stockSync_user', JSON.stringify(mockUser));
-      setIsAuthenticated(true);
-      return true;
-    }
-    return false;
+    return false; // Deprecated
   };
 
   const setAdminPassword = (password: string) => {
@@ -328,23 +458,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }));
   };
 
+  const setAdminProtectionEnabled = (enabled: boolean) => {
+    setSecuritySettings(prev => ({
+      ...prev,
+      adminProtectionEnabled: enabled
+    }));
+  };
+
   const resetApp = async () => {
     try {
       // Clear data states immediately
       setProducts([]);
       setSales([]);
       setOrders([]);
+      setExpenses([]);
+      setBookings([]);
       setEmployees([]);
       setShops(initialShops);
       setCurrentShopId('shop-1');
-      setUser(null);
+      setCurrentUser(null);
       setSecuritySettings({
         isLocked: false,
         pin: null,
         adminPassword: null,
         biometricsEnabled: false
       });
-      setIsAuthenticated(false);
+      setIsAuthenticatedState(false);
 
       // Clear WatermelonDB if method exists
       const db = database as any;
@@ -353,7 +492,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else {
         console.warn('unsafeClearDatabase not found, clearing IndexedDB fallback');
         if (window.indexedDB) {
-          window.indexedDB.deleteDatabase('StockSyncDB');
+          window.indexedDB.deleteDatabase('DdukaManagerDB');
         }
       }
 
@@ -373,137 +512,379 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const [activeTab, setActiveTab] = useState('dashboard');
-
   const [categories, setCategories] = useState<string[]>(() => {
-    const saved = localStorage.getItem('stockSync_categories');
-    return saved ? JSON.parse(saved) : ['Beverage', 'Food', 'Electronics', 'Apparel'];
+    const saved = localStorage.getItem('ddukaManager_categories');
+    return saved ? JSON.parse(saved) : ['Beverage', 'Food', 'General'];
   });
 
+  const [activeTab, setActiveTab] = useState('dashboard');
+
+  const [investmentGoal, setInvestmentGoal] = useState<number>(() => {
+    const saved = localStorage.getItem('ddukaManager_investmentGoal');
+    return saved ? JSON.parse(saved) : 0;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('ddukaManager_investmentGoal', JSON.stringify(investmentGoal));
+  }, [investmentGoal]);
+
+  const updateInvestmentGoal = async (goal: number) => {
+    setInvestmentGoal(goal);
+    if (googleUser) {
+      await setDoc(doc(firebase.db, 'businesses', googleUser.uid), { investmentGoal: goal }, { merge: true });
+    }
+  };
+
   const [employees, setEmployees] = useState<any[]>(() => {
-    const saved = localStorage.getItem('stockSync_employees');
+    const saved = localStorage.getItem('ddukaManager_employees');
     return saved ? JSON.parse(saved) : [
       { id: '1', name: 'John Doe', email: 'john@example.com', role: 'Staff', permissions: ['Sales', 'Stock view'], status: 'Active', devices: 1 },
       { id: '2', name: 'Sarah Smith', email: 'sarah@example.com', role: 'Manager', permissions: ['Sales', 'Stock edit', 'Reports'], status: 'Active', devices: 1 },
     ];
   });
 
-  const addEmployee = (emp: any) => {
-    setEmployees([...employees, { ...emp, id: Math.random().toString(36).substr(2, 9), status: 'Active', devices: 0 }]);
+  const [roles, setRoles] = useState<Role[]>(() => {
+    const saved = localStorage.getItem('ddukaManager_roles');
+    return saved ? JSON.parse(saved) : [
+      { id: 'admin', name: 'Administrator', permissions: Object.values(PERMISSIONS) },
+      { id: 'staff', name: 'Staff', permissions: [PERMISSIONS.SALES] },
+    ];
+  });
+
+  const addRole = (role: Role) => setRoles([...roles, role]);
+  const updateRole = (role: Role) => setRoles(roles.map(r => r.id === role.id ? role : r));
+  const deleteRole = (id: string) => setRoles(roles.filter(r => r.id !== id));
+
+  useEffect(() => {
+    localStorage.setItem('ddukaManager_roles', JSON.stringify(roles));
+  }, [roles]);
+
+  const addEmployee = async (emp: any) => {
+    if (googleUser) {
+      const staffRef = doc(collection(firebase.db, 'businesses', googleUser.uid, 'staff'));
+      const newStaff = { ...emp, id: staffRef.id, businessId: googleUser.uid, branchId: currentShopId };
+      await setDoc(staffRef, newStaff);
+      setEmployees([...employees, newStaff]);
+    } else {
+      setEmployees([...employees, { ...emp, id: Math.random().toString(36).substr(2, 9), status: 'Active', devices: 0 }]);
+    }
   };
 
-  const deleteEmployee = (id: string) => {
+  const updateEmployee = async (id: string, updates: Partial<any>) => {
+    if (googleUser) {
+      await updateDoc(doc(firebase.db, 'businesses', googleUser.uid, 'staff', id), updates);
+    }
+    setEmployees(employees.map(e => e.id === id ? { ...e, ...updates } : e));
+  };
+
+  const deleteEmployee = async (id: string) => {
+    if (googleUser) {
+      await deleteDoc(doc(firebase.db, 'businesses', googleUser.uid, 'staff', id));
+    }
     setEmployees(employees.filter(e => e.id !== id));
   };
 
   useEffect(() => {
-    localStorage.setItem('stockSync_employees', JSON.stringify(employees));
+    localStorage.setItem('ddukaManager_employees', JSON.stringify(employees));
   }, [employees]);
 
   useEffect(() => {
-    localStorage.setItem('stockSync_profile', profile);
+    localStorage.setItem('ddukaManager_profile', profile);
   }, [profile]);
 
   useEffect(() => {
-    localStorage.setItem('stockSync_products', JSON.stringify(products));
+    localStorage.setItem('ddukaManager_products', JSON.stringify(products));
   }, [products]);
 
   useEffect(() => {
-    localStorage.setItem('stockSync_orders', JSON.stringify(orders));
+    localStorage.setItem('ddukaManager_orders', JSON.stringify(orders));
   }, [orders]);
 
   useEffect(() => {
-    localStorage.setItem('stockSync_sales', JSON.stringify(sales));
+    localStorage.setItem('ddukaManager_sales', JSON.stringify(sales));
   }, [sales]);
 
   useEffect(() => {
-    localStorage.setItem('stockSync_categories', JSON.stringify(categories));
+    localStorage.setItem('ddukaManager_expenses', JSON.stringify(expenses));
+  }, [expenses]);
+
+  useEffect(() => {
+    localStorage.setItem('ddukaManager_bookings', JSON.stringify(bookings));
+  }, [bookings]);
+
+  useEffect(() => {
+    localStorage.setItem('ddukaManager_categories', JSON.stringify(categories));
   }, [categories]);
 
-  const addShop = (shop: Omit<BusinessProfile, 'id'>) => {
-    const newShop = { ...shop, id: Math.random().toString(36).substr(2, 9) };
-    setShops([...shops, newShop]);
+  useEffect(() => {
+    const loadFirestoreData = async () => {
+      if (googleUser) {
+        setIsSyncing(true);
+        const basePath = `businesses/${googleUser.uid}`;
+        try {
+          // First, load basic business data and ensure it exists
+          await loadBusinessData(googleUser.uid);
+
+          // Parallize loading for major collections
+          const [productsSnap, salesSnap, expensesSnap, bookingsSnap, ordersSnap, businessDoc] = await Promise.all([
+            getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'products')),
+            getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'sales')),
+            getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'expenses')),
+            getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'bookings')),
+            getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'orders')),
+            getDocFromServer(doc(firebase.db, 'businesses', googleUser.uid))
+          ]);
+
+          setProducts(productsSnap.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Product[]);
+          setSales(salesSnap.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Sale[]);
+          setExpenses(expensesSnap.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Expense[]);
+          setBookings(bookingsSnap.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Booking[]);
+          setOrders(ordersSnap.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Order[]);
+
+          if (businessDoc.exists()) {
+            const data = businessDoc.data();
+            if (data.investmentGoal) setInvestmentGoal(data.investmentGoal);
+            if (data.categories) setCategories(data.categories);
+          }
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('insufficient')) {
+            handleFirestoreError(error, OperationType.GET, basePath);
+          }
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+    };
+
+    loadFirestoreData();
+  }, [googleUser]);
+
+  const addShop = async (shop: Omit<BusinessProfile, 'id'>) => {
+    if (googleUser) {
+      const branchRef = doc(collection(firebase.db, 'businesses', googleUser.uid, 'branches'));
+      const newShop = { ...shop, id: branchRef.id, businessId: googleUser.uid };
+      await setDoc(branchRef, newShop);
+      setShops([...shops, newShop as BusinessProfile]);
+      setCurrentShopId(newShop.id);
+    } else {
+      const newShop = { ...shop, id: Math.random().toString(36).substr(2, 9) };
+      setShops([...shops, newShop]);
+      setCurrentShopId(newShop.id);
+    }
   };
 
-  const updateShop = (id: string, updates: Partial<BusinessProfile>) => {
+  const updateShop = async (id: string, updates: Partial<BusinessProfile>) => {
+    if (googleUser) {
+      await updateDoc(doc(firebase.db, 'businesses', googleUser.uid, 'branches', id), updates);
+    }
     setShops(shops.map(s => s.id === id ? { ...s, ...updates } : s));
   };
 
-  const deleteShop = (id: string) => {
+  const deleteShop = async (id: string) => {
+    console.log('Attempting to delete shop:', id);
     if (shops.length > 1) {
+      if (googleUser) {
+        await deleteDoc(doc(firebase.db, 'businesses', googleUser.uid, 'branches', id));
+      }
       const remaining = shops.filter(s => s.id !== id);
       setShops(remaining);
+      console.log('Shop deleted from state', id);
       
       // Clean up related data
       setProducts(prev => prev.filter(p => p.shopId !== id));
       setSales(prev => prev.filter(s => s.shopId !== id));
       setOrders(prev => prev.filter(o => o.shopId !== id));
+      setExpenses(prev => prev.filter(e => e.shopId !== id));
+      setBookings(prev => prev.filter(b => b.shopId !== id));
 
       if (currentShopId === id) {
         setCurrentShopId(remaining[0].id);
       }
+    } else {
+      console.log('Cannot delete last shop');
     }
   };
 
-  const addCategory = (c: string) => {
+  const addCategory = async (c: string) => {
     if (!categories.includes(c)) {
-      setCategories([...categories, c]);
+      const newCategories = [...categories, c];
+      setCategories(newCategories);
+      if (googleUser) {
+        await setDoc(doc(firebase.db, 'businesses', googleUser.uid), { categories: newCategories }, { merge: true });
+      }
     }
   };
 
-  const deleteCategory = (c: string) => {
-    setCategories(categories.filter(cat => cat !== c));
+  const deleteCategory = async (c: string) => {
+    const newCategories = categories.filter(cat => cat !== c);
+    setCategories(newCategories);
+    if (googleUser) {
+      await setDoc(doc(firebase.db, 'businesses', googleUser.uid), { categories: newCategories }, { merge: true });
+    }
   };
 
-  const addProduct = (p: Omit<Product, 'id' | 'shopId'>) => {
-    const newProduct = { ...p, id: Math.random().toString(36).substr(2, 9), shopId: currentShopId };
-    setProducts([...products, newProduct]);
+  const addProduct = async (p: Omit<Product, 'id' | 'shopId'>) => {
+    const productId = Math.random().toString(36).substr(2, 9);
+    const newProduct = { ...p, id: productId, shopId: currentShopId };
+    
+    if (googleUser) {
+      const productRef = doc(collection(firebase.db, 'businesses', googleUser.uid, 'products'), productId);
+      await setDoc(productRef, { ...newProduct, businessId: googleUser.uid });
+    }
+    setProducts([...products, newProduct as Product]);
   };
 
-  const updateProduct = (id: string, updates: Partial<Product>) => {
+  const updateProduct = async (id: string, updates: Partial<Product>) => {
+    if (googleUser) {
+      await updateDoc(doc(firebase.db, 'businesses', googleUser.uid, 'products', id), updates);
+    }
     setProducts(products.map(p => p.id === id ? { ...p, ...updates } : p));
   };
 
-  const deleteProduct = (id: string) => {
+  const deleteProduct = async (id: string) => {
+    if (googleUser) {
+      await deleteDoc(doc(firebase.db, 'businesses', googleUser.uid, 'products', id));
+    }
     setProducts(products.filter(p => p.id !== id));
   };
 
-  const addOrder = (o: Omit<Order, 'id' | 'shopId'>) => {
-    const newOrder = { ...o, id: Math.random().toString(36).substr(2, 9), shopId: currentShopId };
-    setOrders([...orders, newOrder]);
+  const addOrder = async (o: Omit<Order, 'id' | 'shopId'>) => {
+    const orderId = Math.random().toString(36).substr(2, 9);
+    const newOrder = { ...o, id: orderId, shopId: currentShopId };
+    
+    if (googleUser) {
+      const orderRef = doc(collection(firebase.db, 'businesses', googleUser.uid, 'orders'), orderId);
+      await setDoc(orderRef, { ...newOrder, businessId: googleUser.uid });
+    }
+    setOrders([...orders, newOrder as Order]);
   };
 
-  const addSale = (s: Omit<Sale, 'id' | 'shopId'>) => {
-    const newSale = { ...s, id: Math.random().toString(36).substr(2, 9), shopId: currentShopId, paidAmount: s.paymentMethod === 'credit' ? (s.paidAmount || 0) : s.totalPrice };
-    setSales([...sales, newSale]);
+  const updateOrder = async (id: string, updates: Partial<Order>) => {
+    if (googleUser) {
+      await updateDoc(doc(firebase.db, 'businesses', googleUser.uid, 'orders', id), updates);
+    }
+    setOrders(orders.map(o => o.id === id ? { ...o, ...updates } : o));
+  };
+
+  const deleteOrder = async (id: string) => {
+    if (googleUser) {
+      await deleteDoc(doc(firebase.db, 'businesses', googleUser.uid, 'orders', id));
+    }
+    setOrders(orders.filter(o => o.id !== id));
+  };
+
+  const addSale = async (s: Omit<Sale, 'id' | 'shopId'>) => {
+    const saleId = Math.random().toString(36).substr(2, 9);
+    const newSale = { 
+      ...s, 
+      id: saleId, 
+      shopId: currentShopId, 
+      paidAmount: s.paymentMethod === 'credit' ? (s.paidAmount || 0) : s.totalPrice,
+      customerName: s.customerName || ''
+    };
+    
+    if (googleUser) {
+      const saleRef = doc(collection(firebase.db, 'businesses', googleUser.uid, 'sales'), saleId);
+      const dataToSave = { ...newSale, businessId: googleUser.uid };
+      // Explicitly clean up undefined to avoid Firestore errors
+      Object.keys(dataToSave).forEach(key => dataToSave[key as keyof typeof dataToSave] === undefined && delete dataToSave[key as keyof typeof dataToSave]);
+      await setDoc(saleRef, dataToSave);
+    }
+    setSales([...sales, newSale as Sale]);
     
     // Auto-decrement inventory on sale
-    updateProduct(s.productId, { 
-      quantity: Math.max(0, (products.find(p => p.id === s.productId)?.quantity || 0) - s.quantity) 
-    });
+    const product = products.find(p => p.id === s.productId);
+    if (product) {
+      await updateProduct(s.productId, { 
+        quantity: Math.max(0, product.quantity - s.quantity) 
+      });
+    }
   };
 
-  const updateSale = (id: string, updates: Partial<Sale>) => {
+  const updateSale = async (id: string, updates: Partial<Sale>) => {
+    if (googleUser) {
+      // Explicitly clean up undefined in updates to avoid Firestore errors
+      const cleanUpdates: Partial<Sale> = { ...updates };
+      Object.keys(cleanUpdates).forEach(key => cleanUpdates[key as keyof typeof cleanUpdates] === undefined && delete cleanUpdates[key as keyof typeof cleanUpdates]);
+      await updateDoc(doc(firebase.db, 'businesses', googleUser.uid, 'sales', id), cleanUpdates);
+    }
     setSales(sales.map(s => s.id === id ? { ...s, ...updates } : s));
+  };
+
+  const addExpense = async (e: Omit<Expense, 'id' | 'shopId'>) => {
+    const expenseId = Math.random().toString(36).substr(2, 9);
+    const newExpense = { ...e, id: expenseId, shopId: currentShopId };
+    
+    if (googleUser) {
+      const expenseRef = doc(collection(firebase.db, 'businesses', googleUser.uid, 'expenses'), expenseId);
+      await setDoc(expenseRef, { ...newExpense, businessId: googleUser.uid });
+    }
+    setExpenses([...expenses, newExpense as Expense]);
+  };
+
+  const updateExpense = async (id: string, updates: Partial<Expense>) => {
+    if (googleUser) {
+      await updateDoc(doc(firebase.db, 'businesses', googleUser.uid, 'expenses', id), updates);
+    }
+    setExpenses(expenses.map(e => e.id === id ? { ...e, ...updates } : e));
+  };
+
+  const deleteExpense = async (id: string) => {
+    if (googleUser) {
+      await deleteDoc(doc(firebase.db, 'businesses', googleUser.uid, 'expenses', id));
+    }
+    setExpenses(expenses.filter(e => e.id !== id));
+  };
+
+  const addBooking = async (b: Omit<Booking, 'id' | 'shopId'>) => {
+    const bookingId = Math.random().toString(36).substr(2, 9);
+    const newBooking = { ...b, id: bookingId, shopId: currentShopId };
+    
+    if (googleUser) {
+      const bookingRef = doc(collection(firebase.db, 'businesses', googleUser.uid, 'bookings'), bookingId);
+      await setDoc(bookingRef, { ...newBooking, businessId: googleUser.uid });
+    }
+    setBookings([...bookings, newBooking as Booking]);
+  };
+
+  const updateBooking = async (id: string, updates: Partial<Booking>) => {
+    if (googleUser) {
+      await updateDoc(doc(firebase.db, 'businesses', googleUser.uid, 'bookings', id), updates);
+    }
+    setBookings(bookings.map(b => b.id === id ? { ...b, ...updates } : b));
+  };
+
+  const deleteBooking = async (id: string) => {
+    if (googleUser) {
+      await deleteDoc(doc(firebase.db, 'businesses', googleUser.uid, 'bookings', id));
+    }
+    setBookings(bookings.filter(b => b.id !== id));
   };
 
   return (
     <AppContext.Provider value={{
       theme, toggleTheme,
       profile, setProfile,
-      user, signIn, signOut, isAdmin, isSyncing, syncData,
+      currentUser, setCurrentUser,
+      user: currentUser, signIn, signOut, isAdmin, isSyncing, syncData,
       products, setProducts,
       orders, setOrders,
       sales, setSales,
+      expenses, setExpenses,
+      bookings, setBookings,
+      investmentGoal, updateInvestmentGoal,
       activeTab, setActiveTab,
       categories, addCategory, deleteCategory,
       addProduct, updateProduct, deleteProduct,
       addOrder, addSale, updateSale,
-      employees, addEmployee, deleteEmployee,
+      addExpense, updateExpense, deleteExpense,
+      addBooking, updateBooking, deleteBooking,
+      employees, addEmployee, updateEmployee, deleteEmployee,
+      roles, addRole, updateRole, deleteRole,
       shops, currentShopId, setShops, setCurrentShopId, addShop, updateShop, deleteShop, currentShop,
       securitySettings, setSecuritySettings,
-      isAuthenticated, setIsAuthenticated,
-      resetApp, adminSignIn, signInWithCredentials, setAdminPassword
+      isAuthenticated: isAuthenticatedState, setIsAuthenticated: setIsAuthenticatedState, googleUser, isAuthReady,
+      resetApp, adminSignIn, signInWithCredentials, setAdminPassword, setAdminProtectionEnabled
     }}>
       {children}
     </AppContext.Provider>

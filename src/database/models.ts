@@ -41,7 +41,7 @@ export class Employee extends Model {
   @text('name') name!: string;
   @text('email') email!: string;
   @text('contact') contact!: string;
-  @text('role') role!: 'owner' | 'employee';
+  @text('role') role!: 'owner' | 'manager' | 'staff';
   @text('permissions') permissions!: string; // JSON string
   @text('shop_id') shopId!: string;
   @readonly @date('created_at') createdAt!: Date;

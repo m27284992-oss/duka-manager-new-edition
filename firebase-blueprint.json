@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "Business": {
+      "title": "Business",
+      "description": "The main business entity owned by a Google user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the Google account owner." },
+        "ownerEmail": { "type": "string", "description": "Email of the business owner." },
+        "name": { "type": "string" },
+        "investmentGoal": { "type": "number" },
+        "categories": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "A specific location/branch of the business.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "description": "Reference to the owner's UID." },
+        "shopName": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "location": { "type": "string" },
+        "type": { "type": "string", "enum": ["retail", "service"] }
+      },
+      "required": ["businessId", "shopName", "type"]
+    },
+    "Staff": {
+      "title": "Staff",
+      "description": "User profiles within a business branch.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "branchId": { "type": "string", "description": "Associated branch." },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "manager", "staff"] },
+        "pin": { "type": "string", "description": "PIN code for login." },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] }
+      },
+      "required": ["businessId", "name", "role", "pin"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Inventory item for a specific branch.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "shopId": { "type": "string" },
+        "name": { "type": "string" },
+        "sku": { "type": "string" },
+        "category": { "type": "string" },
+        "quantity": { "type": "number" },
+        "minStockLevel": { "type": "number" },
+        "price": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "unit": { "type": "string" }
+      }
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Sales record for a branch.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "shopId": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "quantity": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "soldBy": { "type": "string" },
+        "date": { "type": "string" }
+      }
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Expense record for a branch.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "shopId": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "number" },
+        "recordedBy": { "type": "string" },
+        "date": { "type": "string" }
+      }
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Booking/Appointment record.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "shopId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "serviceOrProduct": { "type": "string" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string" }
+      }
+    }
+  },
+  "firestore": {
+    "businesses/{ownerId}": {
+      "schema": "Business",
+      "description": "Root business document."
+    },
+    "businesses/{ownerId}/branches/{branchId}": {
+      "schema": "Branch",
+      "description": "Branch list."
+    },
+    "businesses/{ownerId}/staff/{staffId}": {
+      "schema": "Staff",
+      "description": "Staff list."
+    },
+    "businesses/{ownerId}/products/{productId}": {
+      "schema": "Product",
+      "description": "Products."
+    },
+    "businesses/{ownerId}/sales/{saleId}": {
+      "schema": "Sale",
+      "description": "Sales."
+    },
+    "businesses/{ownerId}/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Expenses."
+    },
+    "businesses/{ownerId}/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "Bookings."
+    }
+  }
+}

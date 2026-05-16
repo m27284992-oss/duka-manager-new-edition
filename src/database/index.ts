@@ -8,7 +8,7 @@ import { Inventory, Sale, Employee } from './models';
 const adapter = new LokiJSAdapter({
   schema,
   // (Optional) Database name
-  dbName: 'StockSyncDB',
+  dbName: 'DdukaManagerDB',
   // (Recommended) If you use WatermelonDB on web, you should use useWebWorker: true for performance
   useWebWorker: false, // Set to true if you have a web worker set up
   useIncrementalIndexedDB: true,

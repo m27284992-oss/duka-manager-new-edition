@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { useApp, UserProfile } from '../context/AppContext';
+import { SignInModal } from './SignInModal';
+import { DeleteConfirmationModal } from './DeleteConfirmationModal';
 import { 
   LayoutDashboard, 
   Package, 
   ShoppingCart, 
   FileOutput, 
   Settings, 
+  Trash2,
   ChevronRight, 
   Store, 
   Factory,
@@ -28,7 +31,9 @@ import {
   RefreshCw,
   LogIn,
   LogOut,
-  Users
+  Users,
+  Banknote,
+  CalendarDays
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -39,20 +44,20 @@ const NewShopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
     ownerName: '',
     ownerEmail: '',
     location: '',
-    type: 'retailer' as UserProfile
+    type: 'retail' as UserProfile
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (newShop.shopName && newShop.ownerName) {
-      addShop({ ...newShop, type: 'retailer' });
+      addShop({ ...newShop });
       onClose();
       setNewShop({
         shopName: '',
         ownerName: '',
         ownerEmail: '',
         location: '',
-        type: 'retailer'
+        type: 'retail'
       });
     }
   };
@@ -105,6 +110,38 @@ const NewShopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
               className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
               placeholder="e.g. Kampala, Central"
             />
+          </div>
+          <div className="space-y-2">
+            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Business Mode</label>
+            <div className="grid grid-cols-2 gap-4">
+              <button
+                type="button"
+                onClick={() => setNewShop({ ...newShop, type: 'retail' as UserProfile })}
+                className={`flex flex-col items-center justify-center p-4 rounded-xl border-2 transition-all ${
+                  newShop.type === 'retail' 
+                    ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-400' 
+                    : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
+                }`}
+              >
+                <span className="text-2xl mb-2">🛒</span>
+                <span className="text-xs font-bold uppercase tracking-widest">Retail Mode</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewShop({ ...newShop, type: 'service' as UserProfile })}
+                className={`flex flex-col items-center justify-center p-4 rounded-xl border-2 transition-all ${
+                  newShop.type === 'service' 
+                    ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-400' 
+                    : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex gap-2">
+                  <span className="text-2xl mb-2">✂️</span>
+                  <span className="text-2xl mb-2">🍲</span>
+                </div>
+                <span className="text-xs font-bold uppercase tracking-widest">Service Mode</span>
+              </button>
+            </div>
           </div>
           <div className="pt-4">
             <button 
@@ -181,31 +218,71 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
       currentShop,
       securitySettings,
       setSecuritySettings,
-      user,
-      signIn,
+      currentUser,
+      googleUser,
       signOut,
       isAdmin,
       isSyncing,
-      syncData
+      syncData,
+      deleteShop
     } = useApp();
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isShopMenuOpen, setIsShopMenuOpen] = useState(false);
   const [isNewShopModalOpen, setIsNewShopModalOpen] = useState(false);
+  const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
+  const [shopToDelete, setShopToDelete] = useState<{ id: string, shopName: string } | null>(null);
 
-  if (!currentShop) return null;
+  if (!currentShop || !currentUser) return null;
 
-  const menuItems = [
-    { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-    { id: 'sales', label: 'Sales', icon: ShoppingCart },
-    { id: 'inventory', label: 'Stock', icon: Package },
-    { id: 'credit', label: 'Credit', icon: Clock },
-    { id: 'reports', label: 'Reports', icon: BarChart3 },
-    { id: 'accounts', label: 'Accounts', icon: Users },
+  const role = currentUser.role;
+
+  // Filter tabs based on role
+  const allMenuItems = [
+    { id: 'dashboard', label: 'Home', icon: LayoutDashboard, roles: ['owner', 'manager', 'staff'] },
+    ...(currentShop.type === 'service' ? [{ id: 'bookings', label: 'Bookings', icon: CalendarDays, roles: ['owner', 'manager', 'staff'] }] : []),
+    { id: 'sales', label: currentShop.type === 'service' ? 'Income' : 'Sales', icon: ShoppingCart, roles: ['owner', 'manager', 'staff'] },
+    ...(currentShop.type === 'service' ? [{ id: 'services', label: 'Packages', icon: Package, roles: ['owner', 'manager', 'staff'] }] : [{ id: 'inventory', label: 'Stock', icon: Package, roles: ['owner', 'manager', 'staff'] }]),
+    { id: 'expenses', label: 'Expenses', icon: Banknote, roles: ['owner', 'manager'] },
+    { id: 'credit', label: 'Credit', icon: Clock, roles: ['owner', 'manager'] },
+    { id: 'reports', label: 'Reports', icon: BarChart3, roles: ['owner', 'manager'] },
+    { id: 'accounts', label: 'Accounts', icon: Users, roles: ['owner'] },
   ];
+
+  const menuItems = allMenuItems.filter(item => item.roles?.includes(role));
+
+  const showSettings = role === 'owner';
+  const showSync = role === 'owner';
 
   return (
     <div className="h-screen bg-white dark:bg-[#050a11] flex flex-col md:flex-row font-sans transition-colors duration-300 overflow-hidden">
+        {/* Syncing Overlay */}
+        <AnimatePresence>
+          {isSyncing && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[200] bg-white/60 dark:bg-slate-900/60 backdrop-blur-[2px] flex flex-col items-center justify-center"
+            >
+              <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-2xl border border-slate-100 dark:border-slate-700 flex flex-col items-center gap-4">
+                <div className="w-12 h-12 bg-teal-50 dark:bg-teal-900/20 rounded-full flex items-center justify-center relative">
+                  <Cloud className="w-6 h-6 text-teal-600 dark:text-teal-400" />
+                  <motion.div 
+                    animate={{ rotate: 360 }}
+                    transition={{ repeat: Infinity, duration: 2, ease: "linear" }}
+                    className="absolute inset-0 border-2 border-transparent border-t-teal-500 rounded-full"
+                  />
+                </div>
+                <div className="text-center">
+                  <p className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-widest mb-1">Syncing Business Data</p>
+                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Everything is saved under your account</p>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
       {/* Desktop Sidebar */}
       <aside 
         className={`hidden md:flex flex-col bg-white dark:bg-[#0c1522] border-r border-slate-200 dark:border-slate-800 transition-all duration-300 h-full ${
@@ -215,7 +292,9 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
         <div className="p-4">
           <div className="relative">
             <button 
-              onClick={() => setIsShopMenuOpen(!isShopMenuOpen)}
+              onClick={() => {
+                if (role === 'owner') setIsShopMenuOpen(!isShopMenuOpen)
+              }}
               className={`flex items-center gap-3 w-full p-2.5 rounded-xl border transition-all duration-300 ${
                 isShopMenuOpen 
                 ? 'border-teal-500 bg-teal-50/50 dark:bg-teal-900/20' 
@@ -231,7 +310,7 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
                   <p className="text-[9px] font-bold text-slate-400 truncate uppercase">{currentShop.type}</p>
                 </div>
               )}
-              {!isSidebarCollapsed && (
+              {!isSidebarCollapsed && role === 'owner' && (
                 <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-300 ${isShopMenuOpen ? 'rotate-180' : ''}`} />
               )}
             </button>
@@ -246,13 +325,13 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
                 >
                   <div className="p-2 max-h-[250px] overflow-y-auto no-scrollbar">
                     {shops.map(shop => (
-                      <button
+                      <div
                         key={shop.id}
                         onClick={() => {
                           setCurrentShopId(shop.id);
                           setIsShopMenuOpen(false);
                         }}
-                        className={`w-full flex items-center gap-3 p-2.5 rounded-lg transition-all mb-1 ${
+                        className={`w-full flex items-center gap-3 p-2.5 rounded-lg transition-all mb-1 cursor-pointer ${
                           currentShopId === shop.id 
                           ? 'bg-teal-50 dark:bg-teal-900/30 border border-teal-100 dark:border-teal-900/50' 
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
@@ -265,25 +344,36 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
                           <p className={`text-[10px] font-black uppercase tracking-tight ${currentShopId === shop.id ? 'text-teal-700 dark:text-teal-400' : 'text-slate-600 dark:text-slate-300'}`}>{shop.shopName}</p>
                           <p className="text-[8px] font-bold text-slate-400 uppercase">{shop.type}</p>
                         </div>
-                      </button>
+                        {shops.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShopToDelete({ id: shop.id, shopName: shop.shopName });
+                            }}
+                            className="p-1 text-slate-400 hover:text-rose-500 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </div>
-                  <button 
-                    onClick={() => { setIsNewShopModalOpen(true); setIsShopMenuOpen(false); }}
-                    className="w-full p-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-2 text-[10px] font-black text-teal-600 uppercase tracking-widest hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> New Shop
-                  </button>
+                  {role === 'owner' && (
+                    <button 
+                      onClick={() => { setIsNewShopModalOpen(true); setIsShopMenuOpen(false); }}
+                      className="w-full p-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-2 text-[10px] font-black text-teal-600 uppercase tracking-widest hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> New Shop
+                    </button>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
         </div>
 
-        <NewShopModal 
-          isOpen={isNewShopModalOpen} 
-          onClose={() => setIsNewShopModalOpen(false)} 
-        />
+
 
         <nav className="flex-1 px-3 space-y-1 relative">
           {menuItems.map((item) => (
@@ -296,34 +386,18 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
               collapsed={isSidebarCollapsed}
             />
           ))}
-          <NavItem
-            icon={Settings}
-            label="Settings"
-            active={activeTab === 'settings'}
-            onClick={() => setActiveTab('settings')}
-            collapsed={isSidebarCollapsed}
-          />
+          {showSettings && (
+            <NavItem
+              icon={Settings}
+              label="Settings"
+              active={activeTab === 'settings'}
+              onClick={() => setActiveTab('settings')}
+              collapsed={isSidebarCollapsed}
+            />
+          )}
         </nav>
 
     <div className="p-6 mt-auto space-y-2">
-          {user ? (
-            <button 
-              onClick={() => setActiveTab('sync')}
-              className={`w-full flex items-center gap-3 px-3 py-2 rounded-md transition-all text-sm font-black uppercase tracking-widest ${activeTab === 'sync' ? 'bg-teal-50/50 text-teal-600 dark:bg-emerald-900/20 dark:text-emerald-400' : 'text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800/50'}`}
-            >
-              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              {!isSidebarCollapsed && <span>{isSyncing ? 'Syncing...' : 'Sync Center'}</span>}
-            </button>
-          ) : (
-            <button 
-              onClick={signIn}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800/50 transition-all text-sm font-bold uppercase tracking-widest"
-            >
-              <LogIn className="w-4 h-4" />
-              {!isSidebarCollapsed && <span>Sign In</span>}
-            </button>
-          )}
-
           <NavItem
             icon={LifeBuoy}
             label="Support"
@@ -332,17 +406,15 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
             collapsed={isSidebarCollapsed}
           />
 
-          {securitySettings.pin && (
-            <NavItem
-              icon={Lock}
-              label="Lock App"
-              active={false}
-              onClick={() => {
-                setSecuritySettings({ ...securitySettings, isLocked: true });
-              }}
-              collapsed={isSidebarCollapsed}
-            />
-          )}
+                  <NavItem
+                    icon={Lock}
+                    label="Lock App"
+                    active={false}
+                    onClick={() => {
+                      signOut();
+                    }}
+                    collapsed={isSidebarCollapsed}
+                  />
 
           <button 
              onClick={toggleTheme}
@@ -361,6 +433,21 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
         </div>
       </aside>
 
+        <NewShopModal 
+          isOpen={isNewShopModalOpen} 
+          onClose={() => setIsNewShopModalOpen(false)} 
+        />
+        <DeleteConfirmationModal
+          isOpen={!!shopToDelete}
+          onClose={() => setShopToDelete(null)}
+          shopName={shopToDelete?.shopName || ''}
+          onConfirm={() => shopToDelete && deleteShop(shopToDelete.id)}
+        />
+        <SignInModal 
+          isOpen={isSignInModalOpen} 
+          onClose={() => setIsSignInModalOpen(false)} 
+        />
+
       {/* Mobile/Tablet Header and Main Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         <header className="bg-slate-50 dark:bg-[#050a11] h-16 flex items-center justify-between px-6 sticky top-0 z-40 shrink-0 border-b border-slate-200 dark:border-slate-800 transition-colors">
@@ -374,19 +461,22 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
             <h1 className="text-lg md:text-xl font-black text-slate-900 dark:text-white truncate max-w-[200px] md:max-w-md uppercase tracking-tight">
               {activeTab === 'dashboard' 
                 ? currentShop.shopName 
-                : activeTab === 'sales' ? 'Sales Terminal'
-                : activeTab === 'inventory' ? 'Inventory Vault'
-                : activeTab === 'credit' ? 'Credit Ledger'
-                : activeTab === 'reports' ? 'Intelligence Reports'
-                : activeTab === 'settings' ? 'Settings & Security'
-                : activeTab === 'sync' ? 'Sync & Cloud'
+                : activeTab === 'sales' ? (currentShop.type === 'service' ? 'Income' : 'Sales')
+                : activeTab === 'inventory' ? 'Stock'
+                : activeTab === 'services' ? 'Packages'
+                : activeTab === 'credit' ? 'Credit'
+                : activeTab === 'reports' ? 'Reports'
+                : activeTab === 'settings' ? 'Settings'
+                : activeTab === 'sync' ? 'Sync'
+                : activeTab === 'accounts' ? 'Accounts'
+                : activeTab === 'bookings' ? 'Bookings'
                 : activeTab
               }
             </h1>
           </div>
 
           <div className="flex items-center gap-4">
-            {user && (
+            {showSync && (
               <button 
                 onClick={syncData}
                 disabled={isSyncing}
@@ -399,32 +489,21 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
             
             <div className="relative group">
               <button 
-                onClick={() => user ? signOut() : setActiveTab('settings')}
-                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-95 group-hover:ring-2 group-hover:ring-teal-500/50 relative ${
-                  user 
-                    ? 'bg-teal-600 border-teal-500 text-white shadow-lg shadow-teal-500/20' 
-                    : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400'
-                }`}
+                onClick={() => signOut()}
+                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-95 group-hover:ring-2 group-hover:ring-teal-500/50 relative ${googleUser?.photoURL ? '' : 'bg-teal-600 border-teal-500 text-white'} shadow-lg shadow-teal-500/20 overflow-hidden`}
               >
-                 {user ? (
-                   <>
-                     <span className="font-black text-xs">{user.displayName.charAt(0)}</span>
-                     <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-[#050a11] rounded-full shadow-sm" />
-                   </>
-                 ) : (
-                   <div className="relative">
-                     <User className="w-5 h-5" />
-                     <div className="absolute -bottom-1 -right-1 w-2.5 h-2.5 bg-slate-400 border border-white dark:border-[#050a11] rounded-full" />
-                   </div>
-                 )}
+                {googleUser?.photoURL ? (
+                  <img src={googleUser.photoURL} alt="Profile" className="w-full h-full object-cover" />
+                ) : (
+                  <span className="font-black text-xs">{currentUser.name.charAt(0)}</span>
+                )}
+                <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-[#050a11] rounded-full shadow-sm" />
               </button>
-              {user && (
-                <div className="absolute right-0 top-full mt-2 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50">
-                   <div className="bg-slate-900 text-white text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded shadow-xl whitespace-nowrap">
-                     Click to Sign Out
-                   </div>
-                </div>
-              )}
+              <div className="absolute right-0 top-full mt-2 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50">
+                 <div className="bg-slate-900 text-white text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded shadow-xl whitespace-nowrap">
+                   {currentUser.name} - Click to Sign Out
+                 </div>
+              </div>
             </div>
           </div>
         </header>
@@ -449,8 +528,8 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
         {/* Mobile Bottom Navigation */}
         <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white dark:bg-[#0c1522] border-t border-slate-100 dark:border-slate-800 px-1 py-1 flex items-center justify-around z-50">
           <NavItem icon={LayoutDashboard} label="Home" active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} isBottomNav />
-          <NavItem icon={ShoppingCart} label="Sales" active={activeTab === 'sales'} onClick={() => setActiveTab('sales')} isBottomNav />
-          <NavItem icon={Package} label="Stock" active={activeTab === 'inventory'} onClick={() => setActiveTab('inventory')} isBottomNav />
+          <NavItem icon={ShoppingCart} label={currentShop.type === 'service' ? 'Income' : 'Sales'} active={activeTab === 'sales'} onClick={() => setActiveTab('sales')} isBottomNav />
+          <NavItem icon={Package} label={currentShop.type === 'service' ? 'Packages' : 'Stock'} active={activeTab === (currentShop.type === 'service' ? 'services' : 'inventory')} onClick={() => setActiveTab(currentShop.type === 'service' ? 'services' : 'inventory')} isBottomNav />
           <NavItem icon={Clock} label="Credit" active={activeTab === 'credit'} onClick={() => setActiveTab('credit')} isBottomNav />
           <NavItem icon={BarChart3} label="Reports" active={activeTab === 'reports'} onClick={() => setActiveTab('reports')} isBottomNav />
         </nav>
@@ -472,9 +551,9 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="fixed inset-y-0 left-0 w-72 bg-white dark:bg-[#0c1522] z-[60] md:hidden flex flex-col p-6"
+              className="fixed inset-y-0 left-0 w-72 bg-white dark:bg-[#0c1522] z-[60] md:hidden flex flex-col p-4"
             >
-              <div className="flex items-center justify-between mb-8">
+              <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 bg-teal-600 rounded-lg flex items-center justify-center">
                     <Store className="text-white w-5 h-5" />
@@ -488,85 +567,108 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
                 </button>
               </div>
 
-              <div className="mb-6">
-                 <div className="flex items-center justify-between mb-4">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Switch Shop</p>
-                    <button 
-                      onClick={() => setIsNewShopModalOpen(true)}
-                      className="p-1 text-teal-600"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                 </div>
-                 <div className="flex flex-col gap-2">
-                    {shops.map(shop => (
-                      <button
-                        key={shop.id}
+              {role === 'owner' && (
+                <div className="mb-2">
+                   <div className="flex items-center justify-between mb-2">
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Switch Shop</p>
+                      <button 
                         onClick={() => {
-                          setCurrentShopId(shop.id);
+                          setIsNewShopModalOpen(true);
                           setIsMobileMenuOpen(false);
                         }}
-                        className={`flex items-center gap-3 p-3 rounded-xl border transition-all ${
-                          currentShopId === shop.id 
-                          ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20' 
-                          : 'border-slate-100 dark:border-slate-800'
-                        }`}
+                        className="p-1 text-teal-600"
                       >
-                         <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold ${currentShopId === shop.id ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'}`}>
-                            {shop.shopName.charAt(0)}
-                         </div>
-                         <div className="flex-1 text-left">
-                            <p className={`text-sm font-bold truncate ${currentShopId === shop.id ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>{shop.shopName}</p>
-                            <p className="text-[10px] font-bold text-slate-400 uppercase">{shop.type}</p>
-                         </div>
+                        <Plus className="w-4 h-4" />
                       </button>
-                    ))}
-                 </div>
-              </div>
-
-              <div className="mb-6">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3">Cloud & Support</p>
-                <div className="space-y-2">
-                   <button 
-                    onClick={() => { setActiveTab('sync'); setIsMobileMenuOpen(false); }}
-                    className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all text-sm font-bold"
-                   >
-                      <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} /> Sync Center
-                   </button>
-                   <button 
-                    onClick={() => window.open('https://wa.me/256700000000', '_blank')}
-                    className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all text-sm font-bold"
-                   >
-                      <LifeBuoy className="w-5 h-5" /> Help & Support
-                   </button>
+                   </div>
+                   <div className="flex flex-col gap-2">
+                      {shops.map(shop => (
+                        <div
+                          key={shop.id}
+                          onClick={() => {
+                            setCurrentShopId(shop.id);
+                            setIsMobileMenuOpen(false);
+                          }}
+                          className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                            currentShopId === shop.id 
+                            ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20' 
+                            : 'border-slate-100 dark:border-slate-800'
+                          }`}
+                        >
+                           <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold ${currentShopId === shop.id ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-400'}`}>
+                              {shop.shopName.charAt(0)}
+                           </div>
+                           <div className="flex-1 text-left">
+                              <p className={`text-sm font-bold truncate ${currentShopId === shop.id ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>{shop.shopName}</p>
+                              <p className="text-[10px] font-bold text-slate-400 uppercase">{shop.type}</p>
+                           </div>
+                           {shops.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setShopToDelete({ id: shop.id, shopName: shop.shopName });
+                              }}
+                              className="p-1 text-slate-400 hover:text-rose-500 transition-colors"
+                            >
+                              <Trash2 className="w-5 h-5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                   </div>
                 </div>
-              </div>
+              )}
 
-              <nav className="space-y-2">
-                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3">Preferences</p>
-                 <button 
-                  onClick={() => { setActiveTab('accounts'); setIsMobileMenuOpen(false); }}
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all text-sm font-bold"
-                 >
-                    <Users className="w-5 h-5" /> Accounts & Permissions
-                 </button>
-                 <button 
-                  onClick={() => { setActiveTab('settings'); setIsMobileMenuOpen(false); }}
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all text-sm font-bold"
-                 >
-                    <Settings className="w-5 h-5" /> Settings
-                 </button>
-                 <button 
-                  onClick={toggleTheme}
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all text-sm font-bold"
-                 >
-                    {theme === 'light' ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
-                    {theme === 'light' ? 'Dark Appearance' : 'Light Appearance'}
-                 </button>
+              <nav className="flex-1 overflow-y-auto space-y-1 mb-2">
+                {menuItems.map((item) => (
+                  <NavItem
+                    key={item.id}
+                    icon={item.icon}
+                    label={item.label}
+                    active={activeTab === item.id}
+                    onClick={() => { setActiveTab(item.id); setIsMobileMenuOpen(false); }}
+                  />
+                ))}
+          {showSettings && (
+            <NavItem
+              icon={Settings}
+              label="Settings"
+              active={activeTab === 'settings'}
+              onClick={() => { setActiveTab('settings'); setIsMobileMenuOpen(false); }}
+            />
+          )}
               </nav>
 
-              <div className="mt-auto pt-6 border-t border-slate-100 dark:border-slate-800 text-center">
-                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">My Duka StockSync v1.0</p>
+              <div className="mt-auto space-y-0.5 pt-2">
+                <NavItem
+                  icon={LifeBuoy}
+                  label="Support"
+                  active={activeTab === 'support'}
+                  onClick={() => { setActiveTab('support'); setIsMobileMenuOpen(false); }}
+                />
+
+                  <NavItem
+                    icon={Lock}
+                    label="Lock App"
+                    active={false}
+                    onClick={() => {
+                      signOut();
+                      setIsMobileMenuOpen(false);
+                    }}
+                  />
+
+                <button 
+                   onClick={toggleTheme}
+                   className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 transition-all text-sm font-medium"
+                >
+                   {theme === 'light' ? <Moon className="w-4 h-4 flex-shrink-0" /> : <Sun className="w-4 h-4 flex-shrink-0 text-slate-400" />}
+                   <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
+                </button>
+              </div>
+
+              <div className="pt-4 mt-2 border-t border-slate-100 dark:border-slate-800 text-center shrink-0">
+                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Dduka Manager v1.0</p>
               </div>
             </motion.div>
           </>

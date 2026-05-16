@@ -1,0 +1,39 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // --- Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Resource Rules ---
+
+    // Root businesses collection
+    // This allows the user to access their own business profile
+    match /businesses/{userId} {
+      allow read, write: if isOwner(userId);
+      
+      // Allow access to all subcollections for the owner
+      // This covers branches, staff, products, sales, expenses, bookings, orders
+      match /{allSubcollections=**} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Allow testing connection for the health check
+    match /test/{docId} {
+      allow read: if true;
+    }
+
+    // Default deny for everything else to ensure security
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

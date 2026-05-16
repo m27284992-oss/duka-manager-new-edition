@@ -1,17 +1,15 @@
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
-import { Sale, Product, BusinessProfile } from '../context/AppContext';
-
-// Standardize the autoTable type extension
-interface jsPDFWithAutoTable extends jsPDF {
-  autoTable: (options: any) => jsPDF;
-}
+import autoTable from 'jspdf-autotable';
+import { Sale, Product, BusinessProfile, Expense } from '../context/AppContext';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 
 export const generateReceiptPDF = (sale: Sale, business: BusinessProfile) => {
   const doc = new jsPDF({
     unit: 'mm',
     format: [80, 150] // Receipt size format
-  }) as jsPDFWithAutoTable;
+  });
 
   // Header
   doc.setFontSize(12);
@@ -43,7 +41,7 @@ export const generateReceiptPDF = (sale: Sale, business: BusinessProfile) => {
     `SHS ${sale.totalPrice.toLocaleString()}`
   ]];
 
-  doc.autoTable({
+  autoTable(doc, {
     startY: 52,
     head: [['Item', 'Qty', 'Price', 'Total']],
     body: tableData,
@@ -69,17 +67,24 @@ export const generateReceiptPDF = (sale: Sale, business: BusinessProfile) => {
 export const generatePerformanceReportPDF = (
   sales: Sale[], 
   products: Product[], 
+  expenses: Expense[],
   business: BusinessProfile,
   timeRange: string
 ) => {
-  const doc = new jsPDF() as jsPDFWithAutoTable;
+  const doc = new jsPDF();
   
+  const isService = business.type === 'service';
   const totalRevenue = sales.reduce((sum, s) => sum + s.totalPrice, 0);
-  const totalProfit = sales.reduce((sum, sale) => {
-    const product = products.find(p => p.id === sale.productId);
-    const cost = product ? product.costPrice * sale.quantity : 0;
-    return sum + (sale.totalPrice - cost);
-  }, 0);
+
+  const totalPurchases = expenses.filter(e => e.category === 'Purchase').reduce((sum, e) => sum + e.amount, 0);
+  const totalOperatingExpenses = expenses.filter(e => e.category === 'Operating' || e.category === 'Misc').reduce((sum, e) => sum + e.amount, 0);
+  
+  const serviceOperatingCosts = expenses.filter(e => e.category === 'Operating' || e.category === 'Purchase').reduce((sum, e) => sum + e.amount, 0);
+  const serviceMiscExpenses = expenses.filter(e => e.category === 'Misc').reduce((sum, e) => sum + e.amount, 0);
+
+  const totalProfit = isService
+    ? totalRevenue - (serviceOperatingCosts + serviceMiscExpenses)
+    : totalRevenue - (totalPurchases + totalOperatingExpenses);
 
   // Header
   doc.setFontSize(22);
@@ -120,7 +125,7 @@ export const generatePerformanceReportPDF = (
     return [p.name, qty, `SHS ${rev.toLocaleString()}`];
   }).sort((a, b) => (b[1] as number) - (a[1] as number)).slice(0, 5);
 
-  doc.autoTable({
+  autoTable(doc, {
     startY: 100,
     head: [['Product Name', 'Total Quantity', 'Total Revenue']],
     body: productPerformance,
@@ -133,9 +138,10 @@ export const generatePerformanceReportPDF = (
 export const generateInvestorReportPDF = (
   sales: Sale[], 
   products: Product[], 
+  expenses: Expense[],
   business: BusinessProfile
 ) => {
-  const doc = new jsPDF() as jsPDFWithAutoTable;
+  const doc = new jsPDF();
   
   // Executive Header
   doc.setFillColor(15, 23, 42); // Slate-900
@@ -161,15 +167,22 @@ export const generateInvestorReportPDF = (
   doc.text(`Total SKU Count: ${products.length}`, 20, 99);
 
   // Key Metrics Grid
+  const isService = business.type === 'service';
   const totalRevenue = sales.reduce((sum, s) => sum + s.totalPrice, 0);
-  const totalProfit = sales.reduce((sum, sale) => {
-    const product = products.find(p => p.id === sale.productId);
-    const cost = product ? product.costPrice * sale.quantity : 0;
-    return sum + (sale.totalPrice - cost);
-  }, 0);
+
+  const totalPurchases = expenses.filter(e => e.category === 'Purchase').reduce((sum, e) => sum + e.amount, 0);
+  const totalOperatingExpenses = expenses.filter(e => e.category === 'Operating' || e.category === 'Misc').reduce((sum, e) => sum + e.amount, 0);
+  
+  const serviceOperatingCosts = expenses.filter(e => e.category === 'Operating' || e.category === 'Purchase').reduce((sum, e) => sum + e.amount, 0);
+  const serviceMiscExpenses = expenses.filter(e => e.category === 'Misc').reduce((sum, e) => sum + e.amount, 0);
+
+  const totalProfit = isService
+    ? totalRevenue - (serviceOperatingCosts + serviceMiscExpenses)
+    : totalRevenue - (totalPurchases + totalOperatingExpenses);
+
   const margin = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0;
 
-  doc.autoTable({
+  autoTable(doc, {
     startY: 110,
     head: [['Metric', 'Value', 'Status']],
     body: [
@@ -189,12 +202,67 @@ export const generateInvestorReportPDF = (
   return doc;
 };
 
-export const shareToWhatsApp = (text: string, phone?: string) => {
-  const url = `https://wa.me/${phone || ''}?text=${encodeURIComponent(text)}`;
-  window.open(url, '_blank');
+export const shareToWhatsApp = async (text: string, phone?: string) => {
+  const url = Capacitor.isNativePlatform() 
+    ? `whatsapp://send?phone=${phone || ''}&text=${encodeURIComponent(text)}`
+    : `https://wa.me/${phone || ''}?text=${encodeURIComponent(text)}`;
+  
+  // Try window.open first, fallback to location.href
+  const newWin = window.open(url, '_system');
+  if (!newWin) {
+    window.location.href = url;
+  }
 };
 
-export const shareToSMS = (text: string, phone?: string) => {
+export const shareToSMS = async (text: string, phone?: string) => {
   const url = `sms:${phone || ''}?body=${encodeURIComponent(text)}`;
-  window.open(url, '_blank');
+  
+  const newWin = window.open(url, '_system');
+  if (!newWin) {
+    window.location.href = url;
+  }
+};
+
+export const saveOrSharePDF = async (doc: jsPDF, filename: string) => {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const dataUri = doc.output('datauristring');
+      const base64 = dataUri.split(',')[1];
+      
+      console.log('Writing file to cache...', filename);
+      const writeReq = await Filesystem.writeFile({
+        path: filename.endsWith('.pdf') ? filename : `${filename}.pdf`,
+        data: base64,
+        directory: Directory.Cache
+      });
+      console.log('File written, URI:', writeReq.uri);
+      
+      await Share.share({
+        title: filename,
+        url: writeReq.uri,
+      });
+      console.log('Share initiated successfully');
+    } catch (error: any) {
+      console.error('Error sharing pdf natively:', error);
+      alert('Could not share PDF: ' + (error.message || String(error)));
+    }
+  } else {
+    try {
+      const blob = doc.output('blob');
+      const file = new File([blob], filename, { type: 'application/pdf' });
+      
+      // Try using the Web Share API if available and supports files
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: filename,
+        });
+        return;
+      }
+    } catch (error) {
+      console.error('Web share failed, falling back to download:', error);
+    }
+    
+    doc.save(filename);
+  }
 };

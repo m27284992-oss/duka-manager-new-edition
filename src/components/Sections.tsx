@@ -47,7 +47,9 @@ import {
   Printer,
   Share2,
   Download,
-  Send
+  Send,
+  LogIn,
+  Minus
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -65,12 +67,15 @@ import {
   Cell
 } from 'recharts';
 import { Html5QrcodeScanner } from 'html5-qrcode';
+import { Capacitor } from '@capacitor/core';
+import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { 
   generateReceiptPDF, 
   generatePerformanceReportPDF, 
   generateInvestorReportPDF,
   shareToWhatsApp,
-  shareToSMS
+  shareToSMS,
+  saveOrSharePDF
 } from '../services/pdfService';
 
 // --- CATEGORY PILLS COMPONENT ---
@@ -204,31 +209,42 @@ export const InventorySection = () => {
     }
   };
 
-  const handleAddProduct = () => {
+  const [formError, setFormError] = useState('');
+
+  const handleAddProduct = async () => {
     // Generate a default SKU since we removed the field from form
     const generatedSku = newProduct.sku || `SKU-${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
     
-    if (newProduct.name && newProduct.category) {
-      addProduct({ ...newProduct, sku: generatedSku });
-      setNewProduct({
-        name: '',
-        sku: '',
-        category: categories[0] || '',
-        quantity: 0,
-        price: 0,
-        minStockLevel: 5,
-        costPrice: 0,
-        unit: 'pcs',
-        shelfLocation: '',
-        barcode: '',
-        supplier: '',
-        color: '',
-        size: '',
-        expiryDate: ''
-      });
-      setIsAddProductModalOpen(false);
-      setShowExtraFields(false);
+    if (!newProduct.name || !newProduct.name.trim()) {
+      setFormError("Please enter a product name.");
+      return;
     }
+    
+    if (!newProduct.category) {
+      setFormError("Please select or add a category first.");
+      return;
+    }
+
+    setFormError('');
+    await addProduct({ ...newProduct, sku: generatedSku, name: newProduct.name.trim() });
+    setNewProduct({
+      name: '',
+      sku: '',
+      category: categories[0] || '',
+      quantity: 0,
+      price: 0,
+      minStockLevel: 5,
+      costPrice: 0,
+      unit: 'pcs',
+      shelfLocation: '',
+      barcode: '',
+      supplier: '',
+      color: '',
+      size: '',
+      expiryDate: ''
+    });
+    setIsAddProductModalOpen(false);
+    setShowExtraFields(false);
   };
 
   const filteredProducts = shopProducts.filter(p => {
@@ -325,8 +341,9 @@ export const InventorySection = () => {
 
             <AnimatePresence>
               {isAddMenuOpen && (
-                <>
+                <div key="add-menu-container">
                   <motion.div 
+                    key="add-menu-overlay"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
@@ -334,6 +351,7 @@ export const InventorySection = () => {
                     className="fixed inset-0 z-40 bg-transparent"
                   />
                   <motion.div 
+                    key="add-menu-content"
                     initial={{ opacity: 0, scale: 0.9, y: -10 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.9, y: -10 }}
@@ -360,7 +378,7 @@ export const InventorySection = () => {
                       Add Product
                     </button>
                   </motion.div>
-                </>
+                </div>
               )}
             </AnimatePresence>
           </div>
@@ -374,9 +392,9 @@ export const InventorySection = () => {
         onAdd={() => setIsAddCategoryModalOpen(true)}
       />
 
-      <AnimatePresence>
+      <AnimatePresence mode="wait">
         {isManageCategoriesOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div key="manage-categories-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -399,13 +417,15 @@ export const InventorySection = () => {
                 {categories.map(category => (
                   <div key={category} className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl group hover:bg-slate-100 dark:hover:bg-slate-800 transition-all">
                     <span className="text-sm font-bold text-slate-700 dark:text-slate-300">{category}</span>
-                    <button 
-                      onClick={() => deleteCategory(category)}
-                      className="p-1.5 text-slate-300 hover:text-rose-500 transition-colors"
-                      title="Delete Category"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {isAdmin && (
+                      <button 
+                        onClick={() => deleteCategory(category)}
+                        className="p-1.5 text-slate-300 hover:text-rose-500 transition-colors"
+                        title="Delete Category"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -422,7 +442,7 @@ export const InventorySection = () => {
         )}
 
         {isAddCategoryModalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div key="add-category-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -471,17 +491,19 @@ export const InventorySection = () => {
         )}
 
         {isBarcodeReaderOpen && (
-          <BarcodeScanner 
-            onScan={(code) => {
-              setNewProduct({ ...newProduct, barcode: code });
-              setIsBarcodeReaderOpen(false);
-            }}
-            onClose={() => setIsBarcodeReaderOpen(false)}
-          />
+          <div key="barcode-reader-container">
+            <BarcodeScanner 
+              onScan={(code) => {
+                setNewProduct({ ...newProduct, barcode: code });
+                setIsBarcodeReaderOpen(false);
+              }}
+              onClose={() => setIsBarcodeReaderOpen(false)}
+            />
+          </div>
         )}
 
         {isAddProductModalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div key="add-product-modal" className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -491,13 +513,18 @@ export const InventorySection = () => {
               <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">Add New Product</h3>
                 <button 
-                  onClick={() => setIsAddProductModalOpen(false)}
+                  onClick={() => { setIsAddProductModalOpen(false); setFormError(''); }}
                   className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
                 >
                   <Plus className="w-5 h-5 rotate-45" />
                 </button>
               </div>
-              <div className="p-6 grid grid-cols-2 gap-x-6 gap-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar pb-32">
+              <div className="p-6 grid grid-cols-2 gap-x-6 gap-y-4 max-h-[65vh] overflow-y-auto custom-scrollbar">
+                {formError && (
+                  <div className="col-span-2 p-3 bg-rose-50 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400 rounded-lg text-xs font-bold">
+                    {formError}
+                  </div>
+                )}
                 <div className="col-span-2">
                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Product Name</label>
                   <input 
@@ -547,8 +574,8 @@ export const InventorySection = () => {
                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Quantity</label>
                   <input 
                     type="number" 
-                    value={newProduct.quantity}
-                    onChange={(e) => setNewProduct({ ...newProduct, quantity: Number(e.target.value) })}
+                    value={newProduct.quantity || ''}
+                    onChange={(e) => setNewProduct({ ...newProduct, quantity: e.target.value === '' ? 0 : Number(e.target.value) })}
                     className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white"
                   />
                 </div>
@@ -694,7 +721,7 @@ export const InventorySection = () => {
               </div>
               <div className="p-6 bg-slate-50 dark:bg-slate-800/50 flex justify-end gap-3">
                 <button 
-                  onClick={() => setIsAddProductModalOpen(false)}
+                  onClick={() => { setIsAddProductModalOpen(false); setFormError(''); }}
                   className="px-6 py-2.5 text-xs font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors uppercase tracking-widest"
                 >
                   Cancel
@@ -741,11 +768,16 @@ export const InventorySection = () => {
 
 // --- PRODUCT CARD COMPONENT ---
 const ProductCard = ({ product }: { product: Product; key?: any }) => {
-  const { deleteProduct, updateProduct, isAdmin } = useApp();
+  const { deleteProduct, updateProduct, isAdmin, securitySettings } = useApp();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editedProduct, setEditedProduct] = useState<Product>(product);
+  
+  // Admin password challenge state
+  const [adminAuthAction, setAdminAuthAction] = useState<'edit' | 'delete' | null>(null);
+  const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [adminAuthError, setAdminAuthError] = useState(false);
 
   const isLow = product.quantity <= product.minStockLevel;
   const isOut = product.quantity === 0;
@@ -773,6 +805,28 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
   const handleCancel = () => {
     setEditedProduct(product);
     setIsEditing(false);
+  };
+
+  const verifyAdminPassword = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (securitySettings.adminProtectionEnabled === false) {
+      if (adminAuthAction === 'edit') setIsEditing(true);
+      if (adminAuthAction === 'delete') setIsDeleteDialogOpen(true);
+      setAdminAuthAction(null);
+      setAdminPasswordInput('');
+      setAdminAuthError(false);
+      return;
+    }
+    const targetPassword = securitySettings.adminPassword || 'admin123';
+    if (adminPasswordInput === targetPassword) {
+      if (adminAuthAction === 'edit') setIsEditing(true);
+      if (adminAuthAction === 'delete') setIsDeleteDialogOpen(true);
+      setAdminAuthAction(null);
+      setAdminPasswordInput('');
+      setAdminAuthError(false);
+    } else {
+      setAdminAuthError(true);
+    }
   };
 
   return (
@@ -804,8 +858,8 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
                 <span className="text-[10px] font-black text-slate-400">SHS</span>
                 <input 
                   type="number"
-                  value={editedProduct.price ?? 0}
-                  onChange={(e) => setEditedProduct({ ...editedProduct, price: Number(e.target.value) })}
+                  value={editedProduct.price ?? ''}
+                  onChange={(e) => setEditedProduct({ ...editedProduct, price: e.target.value === '' ? 0 : Number(e.target.value) })}
                   className="w-24 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded px-2 py-0.5 text-xs font-black focus:ring-1 focus:ring-teal-500 outline-none"
                 />
               </div>
@@ -834,8 +888,8 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
           {isEditing ? (
             <input 
               type="number"
-              value={editedProduct.quantity ?? 0}
-              onChange={(e) => setEditedProduct({ ...editedProduct, quantity: Number(e.target.value) })}
+              value={editedProduct.quantity ?? ''}
+              onChange={(e) => setEditedProduct({ ...editedProduct, quantity: e.target.value === '' ? 0 : Number(e.target.value) })}
               className="w-20 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded px-2 py-0.5 text-sm font-black text-right focus:ring-1 focus:ring-teal-500 outline-none"
             />
           ) : (
@@ -847,24 +901,94 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
 
         {/* Actions */}
         <div className="flex items-center gap-1 shrink-0 ml-auto">
-          <button 
-            onClick={() => setIsExpanded(!isExpanded)}
-            className="p-1.5 text-slate-400 hover:text-teal-600 dark:hover:text-emerald-500 transition-colors"
-            title="Details"
-          >
-            <ChevronDown className={`w-4 h-4 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
-          </button>
-          {isAdmin && (
-            <button 
-              onClick={() => setIsDeleteDialogOpen(true)}
-              className="p-1.5 text-slate-300 hover:text-rose-500 dark:text-slate-600 dark:hover:text-rose-400 transition-colors"
-              title="Delete"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+          {isEditing ? (
+            <>
+              <button 
+                onClick={handleCancel}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+                title="Cancel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <button 
+                onClick={handleSave}
+                className="p-1.5 text-teal-600 hover:text-teal-700 dark:hover:text-emerald-400 transition-colors"
+                title="Save"
+              >
+                <Save className="w-4 h-4" />
+              </button>
+            </>
+          ) : (
+            <>
+              <button 
+                onClick={() => setIsEditing(true)}
+                className="p-1.5 text-slate-400 hover:text-teal-600 dark:hover:text-emerald-500 transition-colors"
+                title="Edit"
+              >
+                <Edit className="w-4 h-4" />
+              </button>
+              {isAdmin && (
+                <button 
+                  onClick={() => setIsDeleteDialogOpen(true)}
+                  className="p-1.5 text-slate-300 hover:text-rose-500 dark:text-slate-600 dark:hover:text-rose-400 transition-colors"
+                  title="Delete"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+              <button 
+                onClick={() => setIsExpanded(!isExpanded)}
+                className="p-1.5 text-slate-400 hover:text-teal-600 dark:hover:text-emerald-500 transition-colors"
+                title="Details"
+              >
+                <ChevronDown className={`w-4 h-4 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      <AnimatePresence>
+        {adminAuthAction && (
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden p-6"
+            >
+              <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight mb-2">Admin Authorization Required</h3>
+              <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-6">Enter password to {adminAuthAction} product</p>
+              <form onSubmit={verifyAdminPassword} className="space-y-4">
+                <input 
+                  type="password"
+                  autoFocus
+                  placeholder="Admin Password"
+                  value={adminPasswordInput}
+                  onChange={(e) => setAdminPasswordInput(e.target.value)}
+                  className={`w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border ${adminAuthError ? 'border-rose-500' : 'border-slate-200 dark:border-slate-700'} rounded-xl text-sm outline-none transition-all dark:text-white`}
+                />
+                {adminAuthError && <p className="text-[10px] font-bold text-rose-500 uppercase">Incorrect password</p>}
+                <div className="flex gap-3">
+                  <button 
+                    type="button"
+                    onClick={() => { setAdminAuthAction(null); setAdminAuthError(false); setAdminPasswordInput(''); }}
+                    className="flex-1 py-3 text-xs font-bold text-slate-500 bg-slate-100 dark:bg-slate-800 rounded-xl uppercase tracking-widest"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    type="submit"
+                    className="flex-1 py-3 bg-teal-600 text-white rounded-xl text-xs font-black uppercase tracking-widest"
+                  >
+                    Authorize
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {isDeleteDialogOpen && (
@@ -933,7 +1057,7 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
                     </>
                   ) : (
                     <button 
-                      onClick={() => setIsEditing(true)}
+                      onClick={() => setAdminAuthAction('edit')}
                       className="p-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded transition-colors shadow-lg shadow-teal-500/20"
                       title="Edit Product"
                     >
@@ -944,6 +1068,19 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
               </div>
 
               <div className="grid grid-cols-2 gap-x-8 gap-y-4">
+                <div className="space-y-1 sm:hidden">
+                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Quantity</p>
+                  {isEditing ? (
+                    <input 
+                      type="number"
+                      value={editedProduct.quantity ?? ''}
+                      onChange={(e) => setEditedProduct({ ...editedProduct, quantity: e.target.value === '' ? 0 : Number(e.target.value) })}
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500"
+                    />
+                  ) : (
+                    <p className={`text-xs font-bold ${isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-900 dark:text-white'}`}>{product.quantity.toLocaleString()}</p>
+                  )}
+                </div>
                 <div className="space-y-1">
                   <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Barcode</p>
                   {isEditing ? (
@@ -962,8 +1099,8 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
                   {isEditing ? (
                     <input 
                       type="number"
-                      value={editedProduct.costPrice || 0}
-                      onChange={(e) => setEditedProduct({ ...editedProduct, costPrice: Number(e.target.value) })}
+                      value={editedProduct.costPrice ?? ''}
+                      onChange={(e) => setEditedProduct({ ...editedProduct, costPrice: e.target.value === '' ? 0 : Number(e.target.value) })}
                       className="w-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500 text-right"
                     />
                   ) : (
@@ -1056,8 +1193,8 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
                 {isEditing ? (
                    <input 
                     type="number"
-                    value={editedProduct.minStockLevel}
-                    onChange={(e) => setEditedProduct({ ...editedProduct, minStockLevel: Number(e.target.value) })}
+                    value={editedProduct.minStockLevel ?? ''}
+                    onChange={(e) => setEditedProduct({ ...editedProduct, minStockLevel: e.target.value === '' ? 0 : Number(e.target.value) })}
                     className="w-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500"
                   />
                 ) : (
@@ -1093,43 +1230,134 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
 
 // --- BARCODE SCANNER COMPONENT ---
 const BarcodeScanner = ({ onScan, onClose }: { onScan: (decodedText: string) => void, onClose: () => void }) => {
+  const isNative = Capacitor.isNativePlatform();
+
   useEffect(() => {
-    const scanner = new Html5QrcodeScanner(
-      "reader",
-      { 
-        fps: 10, 
-        qrbox: { width: 300, height: 300 },
-        aspectRatio: 1.0,
-        showTorchButtonIfSupported: true
-      },
-      /* verbose= */ false
-    );
+    let isMounted = true;
+    let isScanning = false;
+    let html5QrCode: any = null;
 
-    const onScanSuccess = async (decodedText: string) => {
-      try {
-        await scanner.clear();
-        onScan(decodedText);
-        onClose();
-      } catch (error) {
-        console.error("Failed to clear scanner on success", error);
-        onScan(decodedText);
-        onClose();
-      }
-    };
+    if (isNative) {
+      const runNativeScan = async () => {
+        try {
+          const { available } = await NativeBarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
+          if (!available) {
+            await NativeBarcodeScanner.installGoogleBarcodeScannerModule();
+          }
 
-    const onScanFailure = (error: any) => {
-      // quiet fail
-    };
+          const { barcodes } = await NativeBarcodeScanner.scan({
+            formats: [BarcodeFormat.Ean13, BarcodeFormat.Ean8, BarcodeFormat.QrCode, BarcodeFormat.Code128],
+          });
 
-    scanner.render(onScanSuccess, onScanFailure);
+          if (barcodes.length > 0) {
+            onScan(barcodes[0].displayValue);
+          }
+        } catch (error: any) {
+          console.error("Native scan error:", error);
+          alert("Native scanner error: " + (error?.message || String(error)));
+        } finally {
+          if (isMounted) {
+            onClose();
+          }
+        }
+      };
+      runNativeScan();
+      return;
+    }
 
-    return () => {
-      scanner.clear().catch(error => {
-        // This often happens if it was already cleared or element removed
-        console.log("Scanner cleanup notice:", error);
+    const initScanner = async () => {
+      if (!isMounted) return;
+
+      import('html5-qrcode').then(({ Html5Qrcode }) => {
+        if (!isMounted) return;
+
+        html5QrCode = new Html5Qrcode("reader");
+
+        const videoConstraints = {
+          facingMode: "environment",
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        };
+
+        const startScanner = (cameraIdOrConfig: any) => {
+          html5QrCode.start(
+            cameraIdOrConfig,
+            { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0, videoConstraints },
+            (decodedText: string) => {
+              if (isScanning) {
+                isScanning = false;
+                html5QrCode.stop().then(() => {
+                  if (isMounted) {
+                    onScan(decodedText);
+                    onClose();
+                  }
+                }).catch((err: any) => {
+                   console.error("Failed to stop scanner", err);
+                   if (isMounted) {
+                     onScan(decodedText);
+                     onClose();
+                   }
+                });
+              }
+            },
+            () => {} // suppress tracking errors
+          ).then(() => {
+            if (!isMounted) {
+               html5QrCode.stop().catch(console.error);
+            } else {
+               isScanning = true;
+            }
+          }).catch((err: any) => {
+            console.error("Camera start failed:", err);
+            if (cameraIdOrConfig !== videoConstraints) {
+               startScanner(videoConstraints);
+            }
+          });
+        };
+
+        Html5Qrcode.getCameras().then(devices => {
+          if (devices && devices.length > 0) {
+            const backCamera = devices.find(d => d.label.toLowerCase().includes('back') || d.label.toLowerCase().includes('rear'));
+            const cameraId = backCamera ? backCamera.id : devices[devices.length - 1].id;
+            startScanner({ deviceId: { exact: cameraId }, ...videoConstraints });
+          } else {
+            startScanner(videoConstraints);
+          }
+        }).catch(err => {
+          console.error("Error getting cameras", err);
+          startScanner(videoConstraints);
+        });
       });
     };
-  }, [onScan, onClose]);
+
+    initScanner();
+
+    return () => {
+      isMounted = false;
+      if (isScanning && html5QrCode) {
+         isScanning = false;
+         html5QrCode.stop().catch(console.error);
+      }
+    };
+  }, [onScan, onClose, isNative]);
+
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    
+    try {
+      // @ts-ignore
+      const { Html5Qrcode } = await import('html5-qrcode');
+      const html5QrCode = new Html5Qrcode("reader"); // using the same UI element
+      const decodedText = await html5QrCode.scanFile(file, true);
+      onScan(decodedText);
+      onClose();
+    } catch (err) {
+      alert("Failed to scan barcode from image: " + err);
+    }
+  };
+
+  if (isNative) return null;
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
@@ -1137,9 +1365,9 @@ const BarcodeScanner = ({ onScan, onClose }: { onScan: (decodedText: string) => 
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.9 }}
-        className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden"
+        className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
       >
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <Scan className="w-5 h-5 text-teal-600 dark:text-emerald-500" />
             <h3 className="font-bold text-slate-900 dark:text-white">Scan Barcode</h3>
@@ -1151,10 +1379,32 @@ const BarcodeScanner = ({ onScan, onClose }: { onScan: (decodedText: string) => 
             <X className="w-6 h-6" />
           </button>
         </div>
-        <div className="p-6">
-          <div id="reader" className="w-full overflow-hidden rounded-xl border-2 border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950"></div>
-          <div className="mt-4 text-center">
+        <div className="p-6 overflow-y-auto w-full flex flex-col items-center">
+          <div id="reader" className="w-full aspect-square max-w-[300px] overflow-hidden rounded-xl border-2 border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center relative">
+              <span className="text-slate-400 text-xs absolute -z-10">Starting camera...</span>
+          </div>
+          <div className="mt-4 text-center space-y-4 w-full">
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Position the barcode within the frame</p>
+            
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-200 dark:border-slate-700"></div>
+              </div>
+              <div className="relative flex justify-center">
+                <span className="bg-white dark:bg-slate-900 px-2 text-[10px] uppercase tracking-widest text-slate-400 font-bold">Or upload image</span>
+              </div>
+            </div>
+            
+            <label className="block w-full cursor-pointer bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl py-3 text-[10px] font-black uppercase tracking-widest transition-colors text-center border-2 border-dashed border-slate-300 dark:border-slate-600">
+              Select or Take Photo
+              <input 
+                type="file" 
+                accept="image/*" 
+                capture="environment" 
+                onChange={handleFileUpload} 
+                className="hidden" 
+              />
+            </label>
           </div>
         </div>
       </motion.div>
@@ -1163,41 +1413,104 @@ const BarcodeScanner = ({ onScan, onClose }: { onScan: (decodedText: string) => 
 };
 
 // --- SALE PRODUCT CARD COMPONENT ---
-const SaleProductCard = ({ product, onSelect }: { product: Product; onSelect: (p: Product) => void; key?: any }) => {
+const SaleProductCard = ({ product, onSelect }: { product: Product; onSelect: (p: Product, qty: number) => void; key?: any }) => {
   const isLow = product.quantity <= product.minStockLevel;
   const isOut = product.quantity === 0;
+  const [quantityToAdd, setQuantityToAdd] = useState(1);
+  const [isExpanded, setIsExpanded] = useState(false);
 
   return (
     <motion.div 
       layout
-      onClick={() => !isOut && onSelect(product)}
-      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden transition-all group shadow-sm flex flex-col cursor-pointer ${isOut ? 'opacity-50 cursor-not-allowed' : 'hover:border-teal-500 dark:hover:border-emerald-500 hover:shadow-md'}`}
+      onClick={() => {
+        if (!isOut && !isExpanded) setIsExpanded(true);
+      }}
+      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-all group shadow-sm flex flex-col ${isOut ? 'opacity-50' : isExpanded ? 'border-teal-500 dark:border-emerald-500 shadow-md ring-1 ring-teal-500/20' : 'cursor-pointer hover:border-teal-500/50 dark:hover:border-emerald-500/50 hover:shadow-md'}`}
     >
-      <div className="flex items-center gap-4 px-4 h-[64px] py-3">
-        <div className={`w-1.5 h-10 rounded-full shrink-0 ${isOut ? 'bg-rose-500' : isLow ? 'bg-amber-400' : 'bg-emerald-500'}`} />
+      <div className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4">
+        <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-lg flex items-center justify-center shrink-0 bg-slate-50 dark:bg-slate-800 border ${isOut ? 'border-rose-100 dark:border-rose-900/50 text-rose-500' : isLow ? 'border-amber-100 dark:border-amber-900/50 text-amber-500' : 'border-teal-100 dark:border-emerald-900/50 text-teal-600 dark:text-emerald-500'}`}>
+          <Package className="w-5 h-5 sm:w-6 sm:h-6 stroke-[1.5]" />
+        </div>
         
-        <div className="flex-1 min-w-0">
-          <h4 className="font-bold text-slate-900 dark:text-white text-sm truncate leading-tight mb-0.5">{product.name}</h4>
+        <div className="flex-1 min-w-0 flex flex-col justify-center">
+          <h4 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base truncate leading-tight mb-1">{product.name}</h4>
           <div className="flex items-center gap-2">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{product.category}</p>
-            <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
-            <p className="text-xs font-black text-teal-600 dark:text-emerald-500 tracking-tight">
+            <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">{product.category}</p>
+            <p className="text-xs sm:text-sm font-black text-teal-600 dark:text-emerald-500 tracking-tight">
               SHS {product.price.toLocaleString()}
             </p>
           </div>
         </div>
 
-        <div className="hidden sm:flex flex-col items-end min-w-[70px]">
-          <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Available</p>
-          <p className={`text-sm font-black ${isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-900 dark:text-white'}`}>
-            {product.quantity.toLocaleString()}
-          </p>
-        </div>
+        <div className="flex items-center gap-2 shrink-0 ml-auto">
+           {!isExpanded && (
+             <div className="flex flex-col items-end mr-1 sm:mr-2">
+               <p className="text-[8px] sm:text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Stock</p>
+               <p className={`text-xs sm:text-sm font-black leading-none ${isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-900 dark:text-white'}`}>
+                 {product.quantity.toLocaleString()}
+               </p>
+             </div>
+           )}
 
-        <div className="flex items-center gap-1 shrink-0 ml-auto">
-          <div className="w-8 h-8 rounded-full bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-400 group-hover:bg-teal-50 dark:group-hover:bg-emerald-900/20 group-hover:text-teal-600 dark:group-hover:text-emerald-500 transition-colors">
-            <Plus className="w-4 h-4" />
-          </div>
+           {!isOut ? (
+             isExpanded ? (
+               <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                 <button 
+                   onClick={(e) => { e.stopPropagation(); setQuantityToAdd(Math.max(1, quantityToAdd - 1)); }}
+                   className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-sm border border-slate-200 dark:border-slate-700 hover:text-teal-600 hover:border-teal-200 transition-colors shrink-0 active:scale-95"
+                 >
+                   <Minus className="w-3.5 h-3.5" />
+                 </button>
+                 <input 
+                   type="number"
+                   value={quantityToAdd || ''}
+                   min={1}
+                   max={product.quantity}
+                   onClick={(e) => e.stopPropagation()}
+                   onChange={(e) => {
+                      let val = parseInt(e.target.value);
+                      if (isNaN(val)) setQuantityToAdd(val as unknown as number);
+                      else {
+                        if (val > product.quantity) val = product.quantity;
+                        if (val < 1) val = 1;
+                        setQuantityToAdd(val);
+                      }
+                   }}
+                   className="w-8 sm:w-10 text-center bg-transparent text-sm sm:text-base font-black text-slate-900 dark:text-white outline-none"
+                 />
+                 <button 
+                   onClick={(e) => { e.stopPropagation(); setQuantityToAdd(Math.min(product.quantity, quantityToAdd + 1)); }}
+                   className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-sm border border-slate-200 dark:border-slate-700 hover:text-teal-600 hover:border-teal-200 transition-colors shrink-0 active:scale-95"
+                 >
+                   <Plus className="w-3.5 h-3.5" />
+                 </button>
+                 <div className="w-px h-5 sm:h-6 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
+                 <button
+                    onClick={(e) => { 
+                      e.stopPropagation(); 
+                      onSelect(product, quantityToAdd || 1); 
+                      setQuantityToAdd(1); 
+                      setIsExpanded(false);
+                    }}
+                    className="w-7 h-7 sm:w-8 sm:h-8 bg-teal-500 dark:bg-emerald-500 text-white rounded-lg flex items-center justify-center shadow-md shadow-teal-500/20 hover:bg-teal-600 dark:hover:bg-emerald-600 transition-all shrink-0 active:scale-95"
+                 >
+                    <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                 </button>
+               </div>
+             ) : (
+               <button
+                  onClick={(e) => { 
+                    e.stopPropagation(); 
+                    setIsExpanded(true); 
+                  }}
+                  className="w-8 h-8 sm:w-10 sm:h-10 bg-teal-50 dark:bg-emerald-500/10 text-teal-600 dark:text-emerald-400 rounded-full flex items-center justify-center hover:bg-teal-500 hover:text-white dark:hover:bg-emerald-500 dark:hover:text-white transition-all shadow-sm shrink-0 group-hover:scale-105 active:scale-95 border border-teal-100 dark:border-emerald-900/30"
+               >
+                  <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-2" />
+               </button>
+             )
+           ) : (
+             <span className="text-[10px] sm:text-xs font-bold text-rose-500 uppercase px-3 py-1 bg-rose-50 dark:bg-rose-500/10 rounded-lg whitespace-nowrap">Out of Stock</span>
+           )}
         </div>
       </div>
     </motion.div>
@@ -1234,13 +1547,14 @@ export const SalesSection = () => {
   const [customerName, setCustomerName] = useState('');
   const [customerContact, setCustomerContact] = useState('');
 
-  const addToCart = (product: Product) => {
+  const addToCart = (product: Product, quantityToAdd: number = 1) => {
     setCart(prev => {
       const existing = prev.find(item => item.productId === product.id);
       if (existing) {
+        const newQuantity = Math.min(existing.quantity + quantityToAdd, product.quantity);
         if (existing.quantity >= product.quantity) return prev;
         return prev.map(item => item.productId === product.id 
-          ? { ...item, quantity: item.quantity + 1 } 
+          ? { ...item, quantity: newQuantity } 
           : item
         );
       }
@@ -1248,7 +1562,7 @@ export const SalesSection = () => {
         id: Math.random().toString(36).substr(2, 9),
         productId: product.id,
         name: product.name,
-        quantity: 1,
+        quantity: Math.min(quantityToAdd, product.quantity),
         price: product.price,
         maxQuantity: product.quantity
       }];
@@ -1272,14 +1586,14 @@ export const SalesSection = () => {
         const updated = { ...item, ...updates };
         // Ensure quantity doesn't exceed stock
         if (updated.quantity > item.maxQuantity) updated.quantity = item.maxQuantity;
-        if (updated.quantity < 1) updated.quantity = 1;
+        if (updated.quantity < 0) updated.quantity = 0;
         return updated;
       }
       return item;
     }));
   };
 
-  const completeTransaction = (overrideMethod?: PaymentMethod) => {
+  const completeTransaction = async (overrideMethod?: PaymentMethod) => {
     if (cart.length === 0) return;
     
     const method = overrideMethod || paymentMethod;
@@ -1294,8 +1608,8 @@ export const SalesSection = () => {
     const total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
     setLastSaleTotal(total);
 
-    cart.forEach(item => {
-      addSale({
+    for (const item of cart) {
+      await addSale({
         productId: item.productId,
         productName: item.name,
         quantity: item.quantity,
@@ -1306,7 +1620,7 @@ export const SalesSection = () => {
         soldBy: currentShop?.ownerName || 'Admin',
         date: new Date().toISOString().split('T')[0]
       });
-    });
+    }
 
     setCart([]);
     setIsCartVisible(false);
@@ -1394,6 +1708,7 @@ export const SalesSection = () => {
       <AnimatePresence>
         {addedToast && (
           <motion.div 
+            key="added-toast"
             initial={{ opacity: 0, y: 50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.9 }}
@@ -1408,6 +1723,7 @@ export const SalesSection = () => {
         
         {showSuccess && (
           <motion.div 
+            key="sale-success-modal"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -1578,8 +1894,8 @@ export const SalesSection = () => {
                               <span className="text-xs font-bold text-slate-400">SHS</span>
                               <input 
                                 type="number"
-                                value={item.price ?? 0}
-                                onChange={(e) => updateCartItem(item.id, { price: Number(e.target.value) })}
+                                value={item.price ?? ''}
+                                onChange={(e) => updateCartItem(item.id, { price: e.target.value === '' ? 0 : Number(e.target.value) })}
                                 className="w-full bg-white dark:bg-slate-900 border-none px-3 py-2 rounded-lg text-sm font-black text-emerald-600 focus:ring-1 focus:ring-emerald-500"
                               />
                             </div>
@@ -1588,14 +1904,20 @@ export const SalesSection = () => {
                             <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Quantity</label>
                             <div className="flex items-center bg-white dark:bg-slate-900 rounded-lg overflow-hidden border border-slate-100 dark:border-slate-800">
                               <button 
-                                onClick={() => updateCartItem(item.id, { quantity: item.quantity - 1 })}
+                                onClick={() => {
+                                  if (item.quantity <= 1) removeFromCart(item.id);
+                                  else updateCartItem(item.id, { quantity: item.quantity - 1 });
+                                }}
                                 className="p-3 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                               >
                                 -
                               </button>
-                              <span className="flex-1 text-center font-black text-slate-900 dark:text-white">
-                                {item.quantity}
-                              </span>
+                              <input 
+                                type="number"
+                                value={item.quantity || ''}
+                                onChange={(e) => updateCartItem(item.id, { quantity: e.target.value === '' ? 0 : Number(e.target.value) })}
+                                className="flex-1 w-12 text-center bg-transparent font-black text-slate-900 dark:text-white outline-none"
+                              />
                               <button 
                                 onClick={() => updateCartItem(item.id, { quantity: item.quantity + 1 })}
                                 className="p-3 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
@@ -1797,7 +2119,7 @@ export const SalesSection = () => {
                   <button 
                     onClick={() => {
                       const doc = generateReceiptPDF(selectedSale, currentShop!);
-                      doc.save(`Receipt_${selectedSale.id.slice(-6)}.pdf`);
+                      saveOrSharePDF(doc, `Receipt_${selectedSale.id.slice(-6)}.pdf`);
                     }}
                     className="flex-1 bg-teal-600 hover:bg-teal-700 text-white py-3 rounded-xl font-bold text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2"
                   >
@@ -1859,11 +2181,12 @@ export const CreditSection = () => {
     const phone = sale.customerContact?.replace(/\s/g, '');
 
     if (type === 'whatsapp') {
-      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank');
+      shareToWhatsApp(message, phone);
     } else if (type === 'sms') {
-      window.open(`sms:${phone}?body=${encodeURIComponent(message)}`, '_blank');
+      shareToSMS(message, phone);
     } else if (type === 'call') {
-      window.open(`tel:${phone}`, '_self');
+      const newWin = window.open(`tel:${phone}`, '_system');
+      if (!newWin) window.location.href = `tel:${phone}`;
     }
   };
 
@@ -2097,13 +2420,17 @@ const CreditRecordCard: FC<CreditRecordCardProps> = ({ sale, currentShop, onUpda
 };
 
 export const ReportsSection = () => {
-  const { sales, products, currentShopId, currentShop } = useApp();
+  const { sales, products, expenses, currentShopId, currentShop, currentUser, investmentGoal, updateInvestmentGoal } = useApp();
   const [timeRange, setTimeRange] = useState<'daily' | 'weekly' | 'monthly'>('monthly');
+  const [isOverall, setIsOverall] = useState(false);
+  const [isShareDropdownOpen, setIsShareDropdownOpen] = useState(false);
 
-  if (!currentShop) return null;
+  if (!currentShop || !currentUser) return null;
+  const isOwner = currentUser.role === 'owner';
 
-  const shopSales = sales.filter(s => s.shopId === currentShopId);
-  const shopProducts = products.filter(p => p.shopId === currentShopId);
+  const shopSales = isOverall && isOwner ? sales : sales.filter(s => s.shopId === currentShopId);
+  const shopProducts = isOverall && isOwner ? products : products.filter(p => p.shopId === currentShopId);
+  const shopExpenses = isOverall && isOwner ? expenses : expenses.filter(e => e.shopId === currentShopId);
 
   // Helper to get date string for comparison
   const getDateStr = (date: Date) => date.toLocaleDateString('en-CA');
@@ -2114,13 +2441,13 @@ export const ReportsSection = () => {
   const getFilteredSales = () => {
     return shopSales.filter(sale => {
       const saleDate = new Date(sale.date);
-      if (timeRange === 'daily') {
-        return sale.date === todayStr;
-      } else if (timeRange === 'weekly') {
+      if (timeRange === 'daily') return sale.date === todayStr;
+      if (timeRange === 'weekly') {
         const lastWeek = new Date();
         lastWeek.setDate(now.getDate() - 7);
         return saleDate >= lastWeek;
-      } else if (timeRange === 'monthly') {
+      }
+      if (timeRange === 'monthly') {
         const lastMonth = new Date();
         lastMonth.setMonth(now.getMonth() - 1);
         return saleDate >= lastMonth;
@@ -2129,15 +2456,44 @@ export const ReportsSection = () => {
     });
   };
 
+  const getFilteredExpenses = () => {
+    return shopExpenses.filter(expense => {
+      const expDate = new Date(expense.date);
+      if (timeRange === 'daily') return expense.date === todayStr;
+      if (timeRange === 'weekly') {
+        const lastWeek = new Date();
+        lastWeek.setDate(now.getDate() - 7);
+        return expDate >= lastWeek;
+      }
+      if (timeRange === 'monthly') {
+        const lastMonth = new Date();
+        lastMonth.setMonth(now.getMonth() - 1);
+        return expDate >= lastMonth;
+      }
+      return true;
+    });
+  };
+
   const filteredSales = getFilteredSales();
+  const filteredExpenses = getFilteredExpenses();
 
   // Aggregate stats
   const totalGrossRevenue = filteredSales.reduce((acc, s) => acc + s.totalPrice, 0);
-  const totalNetProfit = filteredSales.reduce((acc, s) => {
-    const product = shopProducts.find(p => p.id === s.productId);
-    const cost = (product?.costPrice || 0) * s.quantity;
-    return acc + (s.totalPrice - cost);
-  }, 0);
+  
+  const isService = currentShop?.type === 'service';
+  
+  // Retail calculations
+  const totalPurchases = filteredExpenses.filter(e => e.category === 'Purchase').reduce((acc, e) => acc + e.amount, 0);
+  const totalOperatingExpenses = filteredExpenses.filter(e => e.category === 'Operating' || e.category === 'Misc').reduce((acc, e) => acc + e.amount, 0);
+  
+  // Service calculations
+  const serviceOperatingCosts = filteredExpenses.filter(e => e.category === 'Operating' || e.category === 'Purchase').reduce((acc, e) => acc + e.amount, 0);
+  const serviceMiscExpenses = filteredExpenses.filter(e => e.category === 'Misc').reduce((acc, e) => acc + e.amount, 0);
+
+  const profitLoss = isService 
+    ? totalGrossRevenue - (serviceOperatingCosts + serviceMiscExpenses)
+    : totalGrossRevenue - (totalPurchases + totalOperatingExpenses);
+
   const totalCustomers = new Set(filteredSales.filter(s => s.customerName).map(s => s.customerName)).size || (filteredSales.length > 0 ? 1 : 0);
 
   // Product Rankings
@@ -2213,12 +2569,24 @@ export const ReportsSection = () => {
 
   return (
     <div className="space-y-8 pb-12">
-      <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 border-b border-slate-200 dark:border-slate-800 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter uppercase">Business Intelligence</h2>
-          <p className="text-slate-500 dark:text-slate-400 font-bold text-[10px] tracking-widest uppercase leading-none mt-1">Analytics Engine v2.0</p>
-        </div>
+      <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 border-b border-slate-200 dark:border-slate-800 transition-all flex flex-col md:flex-row md:items-center justify-end gap-4">
         <div className="flex flex-wrap items-center gap-4">
+          {isOwner && (
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+              <button
+                onClick={() => setIsOverall(false)}
+                className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${!isOverall ? 'bg-white dark:bg-slate-700 text-teal-600 dark:text-teal-400 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+              >
+                Branch Mode
+              </button>
+              <button
+                onClick={() => setIsOverall(true)}
+                className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${isOverall ? 'bg-white dark:bg-slate-700 text-teal-600 dark:text-teal-400 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+              >
+                Overall Mode
+              </button>
+            </div>
+          )}
           <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
             {(['daily', 'weekly', 'monthly'] as const).map((range) => (
               <button
@@ -2235,41 +2603,101 @@ export const ReportsSection = () => {
             ))}
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex gap-2 relative">
             <button 
               onClick={() => {
-                const doc = generatePerformanceReportPDF(filteredSales, shopProducts, currentShop, timeRange);
-                doc.save(`Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`);
+                const doc = generateInvestorReportPDF(filteredSales, shopProducts, filteredExpenses, currentShop!);
+                doc.save(`Investor_Report_${new Date().toLocaleDateString()}.pdf`);
               }}
-              className="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 flex items-center gap-2 shadow-lg shadow-teal-500/20"
+              className="bg-slate-800 hover:bg-slate-700 text-white p-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center shadow-lg"
+              title="Download Investor Report"
             >
-              <Download className="w-3.5 h-3.5" /> Export PDF
+              <Download className="w-4 h-4" />
             </button>
+            <div className="relative">
+              <button 
+                onClick={() => setIsShareDropdownOpen(!isShareDropdownOpen)}
+                className="bg-teal-600 hover:bg-teal-700 text-white p-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center shadow-lg shadow-teal-500/20"
+                title="Share or Download Report"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+              {isShareDropdownOpen && (
+                <div className="absolute right-0 mt-2 w-36 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl z-50 overflow-hidden">
+                  <button
+                    onClick={() => {
+                      const doc = generatePerformanceReportPDF(filteredSales, shopProducts, filteredExpenses, currentShop!, timeRange);
+                      saveOrSharePDF(doc, `Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`);
+                      setIsShareDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-3 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2 transition-colors uppercase tracking-widest"
+                  >
+                    <Share2 className="w-3.5 h-3.5" /> Share
+                  </button>
+                  <button
+                    onClick={() => {
+                      const doc = generatePerformanceReportPDF(filteredSales, shopProducts, filteredExpenses, currentShop!, timeRange);
+                      doc.save(`Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`);
+                      setIsShareDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-4 py-3 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2 transition-colors uppercase tracking-widest"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white dark:bg-[#0c1522] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Gross Revenue</p>
-          <p className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter">SHS {totalGrossRevenue.toLocaleString()}</p>
-          <p className="text-[9px] text-slate-400 font-bold uppercase mt-2 border-t border-slate-50 dark:border-slate-800 pt-2 flex items-center justify-between">
-            Volume <span>{filteredSales.length} Units</span>
-          </p>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        {isService ? (
+          <>
+            <div className="bg-white dark:bg-[#0c1522] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Service Income</p>
+              <p className="text-xl font-black text-slate-900 dark:text-white tracking-tighter">SHS {totalGrossRevenue.toLocaleString()}</p>
+            </div>
+            <div className="bg-white dark:bg-[#0c1522] p-5 rounded-2xl border border-rose-200/50 dark:border-rose-900/30 shadow-sm">
+              <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest mb-1">Operating Costs</p>
+              <p className="text-xl font-black text-rose-600 tracking-tighter">SHS {serviceOperatingCosts.toLocaleString()}</p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="bg-white dark:bg-[#0c1522] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Sales</p>
+              <p className="text-xl font-black text-slate-900 dark:text-white tracking-tighter">SHS {totalGrossRevenue.toLocaleString()}</p>
+            </div>
+            <div className="bg-white dark:bg-[#0c1522] p-5 rounded-2xl border border-rose-200/50 dark:border-rose-900/30 shadow-sm">
+              <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest mb-1">Purchases</p>
+              <p className="text-xl font-black text-rose-600 tracking-tighter">SHS {totalPurchases.toLocaleString()}</p>
+            </div>
+          </>
+        )}
+        <div className={`bg-slate-900 p-5 rounded-2xl shadow-xl ${profitLoss >= 0 ? 'shadow-teal-900/10' : 'shadow-rose-900/10'}`}>
+          <p className={`text-[10px] font-black uppercase tracking-widest mb-1 ${profitLoss >= 0 ? 'text-teal-400' : 'text-rose-400'}`}>Profit / Loss</p>
+          <p className={`text-xl font-black tracking-tighter ${profitLoss >= 0 ? 'text-teal-400' : 'text-rose-400'}`}>SHS {profitLoss.toLocaleString()}</p>
         </div>
-        <div className="bg-slate-900 text-white p-6 rounded-2xl shadow-xl shadow-teal-900/10">
-          <p className="text-[10px] font-black text-teal-400 uppercase tracking-widest mb-1">Net Profits</p>
-          <p className="text-2xl font-black tracking-tighter text-teal-400">SHS {totalNetProfit.toLocaleString()}</p>
-          <p className="text-[9px] text-teal-200/50 font-bold uppercase mt-2 border-t border-white/5 pt-2 flex items-center justify-between">
-            Net Margin <span>{totalGrossRevenue > 0 ? Math.round((totalNetProfit / totalGrossRevenue) * 100) : 0}%</span>
-          </p>
-        </div>
-        <div className="bg-white dark:bg-[#0c1522] p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Customers</p>
-          <p className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter">{totalCustomers}</p>
-          <p className="text-[9px] text-slate-400 font-bold uppercase mt-2 border-t border-slate-50 dark:border-slate-800 pt-2 flex items-center justify-between">
-            Uniq Reach <span>{Math.round(totalCustomers / (filteredSales.length || 1) * 100)}%</span>
-          </p>
+        <div className="bg-white dark:bg-[#0c1522] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+          <div>
+            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Investment Goal</p>
+            <p className="text-xl font-black text-slate-900 dark:text-white tracking-tighter">SHS {investmentGoal.toLocaleString()}</p>
+          </div>
+          {investmentGoal > 0 && (
+            <div className="mt-2">
+              <div className="flex justify-between text-[8px] font-bold uppercase mb-1">
+                <span className="text-teal-600">{Math.round((profitLoss / investmentGoal) * 100)}% Reached</span>
+              </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                <motion.div 
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(Math.max((profitLoss / investmentGoal) * 100, 0), 100)}%` }}
+                  className="h-full bg-teal-500 rounded-full"
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2399,9 +2827,19 @@ export const SettingsSection = () => {
     setSecuritySettings,
     isAdmin,
     resetApp,
-    setAdminPassword
+    setAdminPassword,
+    setAdminProtectionEnabled,
+    setIsAuthenticated,
+    user,
+    signIn,
+    signOut,
+    investmentGoal,
+    updateInvestmentGoal,
+    employees,
+    updateEmployee
   } = useApp();
 
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'profile' | 'security' | 'danger' | 'account' | null>(null);
   const [localProfile, setLocalProfile] = useState<Partial<BusinessProfile>>({
     shopName: '',
     ownerName: '',
@@ -2415,7 +2853,15 @@ export const SettingsSection = () => {
   const [resetPin, setResetPin] = useState('');
   const [resetError, setResetError] = useState(false);
   const [showPasswordReset, setShowPasswordReset] = useState(false);
+  const [oldAdminPassword, setOldAdminPassword] = useState('');
   const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [passwordChangeError, setPasswordChangeError] = useState(false);
+  const [isChangingPin, setIsChangingPin] = useState(false);
+  const [oldPin, setOldPin] = useState('');
+  const [pinChangeError, setPinChangeError] = useState(false);
+  const [showDisableAdminAuth, setShowDisableAdminAuth] = useState(false);
+  const [disableAdminAuthPassword, setDisableAdminAuthPassword] = useState('');
+  const [disableAdminAuthError, setDisableAdminAuthError] = useState(false);
 
   useEffect(() => {
     if (currentShop) {
@@ -2440,6 +2886,16 @@ export const SettingsSection = () => {
     }
   };
 
+  const disablePin = () => {
+    setSecuritySettings({
+      ...securitySettings,
+      pin: null,
+      isLocked: false,
+      biometricsEnabled: false
+    });
+    setIsAuthenticated(true);
+  };
+
   const handleSavePin = () => {
     if (newPin.length >= 4) {
       setSecuritySettings({
@@ -2453,7 +2909,7 @@ export const SettingsSection = () => {
   };
 
   const handleResetData = async () => {
-    if (!securitySettings.pin || resetPin === securitySettings.pin) {
+    if (resetPin === (securitySettings.adminPassword || 'admin123')) {
       await resetApp();
     } else {
       setResetError(true);
@@ -2471,20 +2927,20 @@ export const SettingsSection = () => {
     ownerName: '',
     ownerEmail: '',
     location: '',
-    type: 'retailer' as UserProfile
+    type: 'retail' as UserProfile
   });
 
   const handleAddShopSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (newShop.shopName && newShop.ownerName) {
-      addShop({ ...newShop, type: 'retailer' });
+      addShop({ ...newShop });
       setIsAddOutletModalOpen(false);
       setNewShop({
         shopName: '',
         ownerName: '',
         ownerEmail: '',
         location: '',
-        type: 'retailer'
+        type: 'retail'
       });
     }
   };
@@ -2585,6 +3041,38 @@ export const SettingsSection = () => {
                     placeholder="e.g. Kampala, Central"
                   />
                 </div>
+                <div className="space-y-2">
+                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Business Mode</label>
+                  <div className="grid grid-cols-2 gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setNewShop({ ...newShop, type: 'retail' as UserProfile })}
+                      className={`flex flex-col items-center justify-center p-4 rounded-xl border-2 transition-all ${
+                        newShop.type === 'retail' 
+                          ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-400' 
+                          : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className="text-2xl mb-2">🛒</span>
+                      <span className="text-xs font-bold uppercase tracking-widest">Retail Mode</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewShop({ ...newShop, type: 'service' as UserProfile })}
+                      className={`flex flex-col items-center justify-center p-4 rounded-xl border-2 transition-all ${
+                        newShop.type === 'service' 
+                          ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-400' 
+                          : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex gap-2">
+                        <span className="text-2xl mb-2">✂️</span>
+                        <span className="text-2xl mb-2">🍲</span>
+                      </div>
+                      <span className="text-xs font-bold uppercase tracking-widest">Service Mode</span>
+                    </button>
+                  </div>
+                </div>
                 <div className="pt-4">
                   <button 
                     type="submit"
@@ -2598,382 +3086,531 @@ export const SettingsSection = () => {
           </div>
         )}
       </AnimatePresence>
-
-      <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 border-b border-slate-200 dark:border-slate-800 transition-all flex items-center justify-between">
-      </div>
-
-      <div className="space-y-10">
-        {/* Business Profile */}
-        <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 shadow-sm transition-colors">
-          <h3 className="font-bold text-slate-400 dark:text-slate-500 text-xs uppercase tracking-[0.2em] mb-8 flex items-center gap-2">
-            <User className="w-4 h-4" /> Business Identity
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-2">
-              <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Outlet Name</label>
-              <input 
-                type="text" 
-                disabled={!isAdmin}
-                value={localProfile.shopName || ''}
-                onChange={(e) => setLocalProfile({ ...localProfile, shopName: e.target.value })}
-                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-emerald-500 transition-all dark:text-white disabled:opacity-50"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Owner's Name</label>
-              <input 
-                type="text" 
-                disabled={!isAdmin}
-                value={localProfile.ownerName || ''}
-                onChange={(e) => setLocalProfile({ ...localProfile, ownerName: e.target.value })}
-                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-emerald-500 transition-all dark:text-white disabled:opacity-50"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Owner's Email</label>
-              <input 
-                type="email" 
-                disabled={!isAdmin}
-                value={localProfile.ownerEmail || ''}
-                onChange={(e) => setLocalProfile({ ...localProfile, ownerEmail: e.target.value })}
-                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-emerald-500 transition-all dark:text-white disabled:opacity-50"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Location</label>
-              <input 
-                type="text" 
-                disabled={!isAdmin}
-                value={localProfile.location || ''}
-                onChange={(e) => setLocalProfile({ ...localProfile, location: e.target.value })}
-                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white disabled:opacity-50"
-              />
-            </div>
-          </div>
-          {isAdmin && (
-            <div className="pt-8 flex justify-end">
-              <button 
-                onClick={handleSaveProfile}
-                className="bg-teal-600 hover:bg-teal-700 text-white px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-lg shadow-teal-500/20"
-              >
-                Save Changes
-              </button>
-            </div>
-          )}
+      
+      {activeSettingsTab === null ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-4">
+          {[
+            { id: 'profile', icon: User, label: 'Business Profile', description: 'Manage your shop details, owner info, and business mode.' },
+            { id: 'account', icon: Cloud, label: 'Google Account', description: 'Manage cloud backups, device sync, and Google integration.' },
+            { id: 'security', icon: Shield, label: 'Security', description: 'Configure app PIN, admin auth, and access control.' },
+            { id: 'danger', icon: AlertTriangle, label: 'Danger Zone', description: 'Reset application data and permanently delete shops.' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveSettingsTab(tab.id as any)}
+              className="flex flex-col items-start p-6 bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-teal-500 dark:hover:border-teal-500 transition-all text-left shadow-sm hover:shadow-md group active:scale-[0.98]"
+            >
+              <div className="w-12 h-12 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-500 group-hover:text-teal-600 dark:group-hover:text-teal-400 group-hover:bg-teal-50 dark:group-hover:bg-teal-900/20 transition-all mb-4">
+                <tab.icon className="w-6 h-6" />
+              </div>
+              <h3 className="font-bold text-slate-900 dark:text-white text-base mb-1">{tab.label}</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-medium">{tab.description}</p>
+            </button>
+          ))}
         </div>
-
-        {/* Shop Management */}
-        <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 shadow-sm transition-colors">
-          <div className="flex items-center justify-between mb-8">
-            <h3 className="font-bold text-slate-400 dark:text-slate-500 text-xs uppercase tracking-[0.2em] flex items-center gap-2">
-              <Store className="w-4 h-4" /> Outlet Management
-            </h3>
-            {isAdmin && (
-              <button 
-                onClick={() => setIsAddOutletModalOpen(true)}
-                className="text-[10px] font-black text-teal-600 uppercase tracking-widest flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" /> Add Outlet
-              </button>
-            )}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {shops.map(shop => (
-              <div 
-                key={shop.id}
-                className={`p-4 rounded-xl border transition-all flex flex-col justify-between h-full ${
-                  currentShopId === shop.id 
-                  ? 'border-teal-500 bg-teal-50/30 dark:bg-teal-900/10' 
-                  : 'border-slate-100 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-tighter bg-teal-100 text-teal-700">
-                      retailer
-                    </span>
-                    {currentShopId === shop.id && (
-                      <span className="text-[10px] font-bold text-teal-600 uppercase">Active</span>
-                    )}
-                  </div>
-                  <h4 className="font-bold text-slate-900 dark:text-white text-lg leading-tight mb-1">{shop.shopName}</h4>
-                  <p className="text-xs text-slate-400 font-medium mb-4">{shop.location || 'No location set'}</p>
+      ) : (
+        <div className="space-y-6 pt-2">
+          <button
+            onClick={() => setActiveSettingsTab(null)}
+            className="flex items-center gap-2 text-[10px] font-black text-slate-500 hover:text-slate-900 dark:hover:text-white uppercase tracking-widest transition-colors mb-2 w-fit px-3 py-2 -ml-3 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <ChevronLeft className="w-4 h-4" /> Back to Settings
+          </button>
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeSettingsTab}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+            className="w-full"
+          >
+            {activeSettingsTab === 'profile' && (
+              <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 shadow-sm transition-colors">
+                <div className="flex items-center justify-between mb-8">
+                  <h3 className="font-bold text-slate-400 dark:text-slate-500 text-xs uppercase tracking-[0.2em] flex items-center gap-2">
+                    <User className="w-4 h-4" /> Business Identity
+                  </h3>
+                  <button 
+                    onClick={() => setIsAddOutletModalOpen(true)}
+                    className="text-[10px] font-black text-teal-600 uppercase tracking-widest hover:underline flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Add Outlet
+                  </button>
                 </div>
-                
-                <div className="flex gap-2 pt-2 mt-auto">
-                  {currentShopId !== shop.id ? (
-                    <button 
-                      onClick={() => setCurrentShopId(shop.id)}
-                      className="flex-1 py-2 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-slate-200"
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-2">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Outlet Name</label>
+                    <input 
+                      type="text" 
+                      value={localProfile.shopName || ''}
+                      onChange={(e) => setLocalProfile({ ...localProfile, shopName: e.target.value })}
+                      className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-emerald-500 transition-all dark:text-white"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Owner's Name</label>
+                    <input 
+                      type="text" 
+                      value={localProfile.ownerName || ''}
+                      onChange={(e) => setLocalProfile({ ...localProfile, ownerName: e.target.value })}
+                      className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-emerald-500 transition-all dark:text-white"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Owner's Email</label>
+                    <input 
+                      type="email" 
+                      value={localProfile.ownerEmail || ''}
+                      onChange={(e) => setLocalProfile({ ...localProfile, ownerEmail: e.target.value })}
+                      className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-emerald-500 transition-all dark:text-white"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Location</label>
+                    <input 
+                      type="text" 
+                      value={localProfile.location || ''}
+                      onChange={(e) => setLocalProfile({ ...localProfile, location: e.target.value })}
+                      className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Investment Goal (Shs)</label>
+                    <input 
+                      type="number" 
+                      value={investmentGoal || ''}
+                      onChange={(e) => updateInvestmentGoal(Number(e.target.value))}
+                      className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
+                    />
+                  </div>
+                </div>
+                <div className="mt-6 space-y-2">
+                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Business Mode</label>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setLocalProfile({ ...localProfile, type: 'retail' as UserProfile })}
+                      className={`flex flex-col items-center justify-center p-6 rounded-2xl border-2 transition-all ${
+                        localProfile.type === 'retail' 
+                          ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-400 shadow-sm' 
+                          : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
+                      }`}
                     >
-                      Switch
+                      <span className="text-3xl mb-3">🛒</span>
+                      <span className="text-sm font-bold uppercase tracking-widest text-slate-900 dark:text-white mb-1">Retail Mode</span>
+                      <span className="text-[10px] font-medium text-slate-400">Inventory & Goods Tracking</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setLocalProfile({ ...localProfile, type: 'service' as UserProfile })}
+                      className={`flex flex-col items-center justify-center p-6 rounded-2xl border-2 transition-all ${
+                        localProfile.type === 'service' 
+                          ? 'border-teal-500 bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-400 shadow-sm' 
+                          : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex gap-2 text-3xl mb-3">
+                        <span>✂️</span>
+                        <span>🍲</span>
+                      </div>
+                      <span className="text-sm font-bold uppercase tracking-widest text-slate-900 dark:text-white mb-1">Service Mode</span>
+                      <span className="text-[10px] font-medium text-slate-400">Bookings & Services Entry</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="pt-8 flex justify-end">
+                  <button 
+                    onClick={handleSaveProfile}
+                    className="bg-teal-600 hover:bg-teal-700 text-white px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-lg shadow-teal-500/20"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeSettingsTab === 'account' && (
+              <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 shadow-sm transition-colors">
+                <div className="flex items-center justify-between mb-8">
+                  <h3 className="font-bold text-slate-400 dark:text-slate-500 text-xs uppercase tracking-[0.2em] flex items-center gap-2">
+                    <Cloud className="w-4 h-4" /> Google Account Integration
+                  </h3>
+                </div>
+                <div className="flex flex-col items-center justify-center p-8 space-y-6 bg-slate-50 dark:bg-slate-800/50 rounded-xl">
+                  <Cloud className={`w-12 h-12 ${user ? 'text-teal-600 dark:text-emerald-500' : 'text-slate-300 dark:text-slate-600'}`} />
+                  <p className="text-sm font-bold text-slate-600 dark:text-slate-400 text-center max-w-md">
+                    Connect a Google Account to enable cloud backups, sync across devices, and enhanced security.
+                  </p>
+                  {user ? (
+                    <div className="flex flex-col items-center gap-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-teal-600 text-white rounded-full flex items-center justify-center font-black">
+                          {user.displayName?.charAt(0)}
+                        </div>
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">{user.displayName}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{user.email}</p>
+                        </div>
+                      </div>
+                      <button 
+                        onClick={signOut}
+                        className="px-8 py-3 bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-widest hover:border-rose-500 hover:text-rose-500 transition-all active:scale-95 flex items-center gap-2 mt-2"
+                      >
+                         Sign Out
+                      </button>
+                    </div>
                   ) : (
                     <button 
-                      className="flex-1 py-2 bg-teal-600/10 text-teal-600 rounded-lg text-[10px] font-black uppercase tracking-widest cursor-default"
+                      onClick={signIn}
+                      className="px-8 py-3 bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-widest hover:border-teal-500 hover:text-teal-600 transition-all active:scale-95 flex items-center gap-2"
                     >
-                      Active
+                       <LogIn className="w-4 h-4" /> Sign In with Google
                     </button>
                   )}
-                  {shops.length > 1 && isAdmin && (
-                    <button 
-                      onClick={() => setShopToDelete(shop)}
-                      className="p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-lg transition-colors"
+                  <p className={`text-[10px] font-bold uppercase tracking-widest ${user ? 'text-teal-600 dark:text-emerald-500' : 'text-slate-400'}`}>
+                    {user ? 'Connected' : 'Not connected'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {activeSettingsTab === 'security' && (
+              <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 shadow-sm transition-colors">
+                <h3 className="font-bold text-slate-400 dark:text-slate-500 text-xs uppercase tracking-[0.2em] mb-8 flex items-center gap-2">
+                  <Shield className="w-4 h-4" /> Security Protocol
+                </h3>
+                <div className="space-y-8">
+                  <div className="space-y-4 mb-8">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">Admin Action Protection</p>
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Require password for edit/delete</p>
+                      </div>
+                      <button 
+                        onClick={() => setShowDisableAdminAuth(!showDisableAdminAuth)}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${securitySettings.adminProtectionEnabled !== false ? 'bg-teal-500' : 'bg-slate-200 dark:bg-slate-700'}`}
+                      >
+                        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${securitySettings.adminProtectionEnabled !== false ? 'translate-x-6' : 'translate-x-1'}`} />
+                      </button>
+                    </div>
+
+                    {showDisableAdminAuth && (
+                      <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                        <div className="space-y-4">
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Admin Password to Confirm</label>
+                            <input 
+                              type="password"
+                              value={disableAdminAuthPassword}
+                              onChange={(e) => setDisableAdminAuthPassword(e.target.value)}
+                              placeholder="Admin password"
+                              className={`w-full px-4 py-2 bg-white dark:bg-slate-900 border ${disableAdminAuthError ? 'border-rose-500' : 'border-slate-200 dark:border-slate-800'} rounded-lg text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white`}
+                            />
+                          </div>
+                        </div>
+                        {disableAdminAuthError && <p className="text-rose-500 text-[10px] font-bold">Incorrect password.</p>}
+                        <button 
+                        disabled={!disableAdminAuthPassword}
+                        onClick={() => {
+                          const isCurrentlyEnabled = securitySettings.adminProtectionEnabled !== false;
+                          if (disableAdminAuthPassword === (securitySettings.adminPassword || 'admin123')) {
+                            setAdminProtectionEnabled(!isCurrentlyEnabled);
+                            setShowDisableAdminAuth(false);
+                            setDisableAdminAuthPassword('');
+                            setDisableAdminAuthError(false);
+                          } else {
+                            setDisableAdminAuthError(true);
+                          }
+                        }}
+                        className="w-full bg-slate-900 dark:bg-teal-600 text-white py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
+                        >
+                        Confirm Change
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">Admin Password</p>
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Used for initial terminal authentication and higher permissions</p>
+                      </div>
+                      <button 
+                        onClick={() => setShowPasswordReset(!showPasswordReset)}
+                        className="text-[10px] font-black text-teal-600 uppercase tracking-widest hover:underline"
+                      >
+                        {showPasswordReset ? 'Cancel' : 'Change Password'}
+                      </button>
+                    </div>
+                    
+                    {showPasswordReset && (
+                      <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                        <div className="space-y-4">
+                          <div className="space-y-2">
+                              <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Current Admin Password</label>
+                              <input 
+                                type="password"
+                                value={oldAdminPassword}
+                                onChange={(e) => setOldAdminPassword(e.target.value)}
+                                placeholder="Current password"
+                                className={`w-full px-4 py-2 bg-white dark:bg-slate-900 border ${passwordChangeError ? 'border-rose-500' : 'border-slate-200 dark:border-slate-800'} rounded-lg text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white`}
+                              />
+                          </div>
+                          <div className="space-y-2">
+                              <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">New Admin Password</label>
+                              <input 
+                                type="password"
+                                value={newAdminPassword}
+                                onChange={(e) => setNewAdminPassword(e.target.value)}
+                                placeholder="Min 6 characters"
+                                className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
+                              />
+                          </div>
+                        </div>
+                        {passwordChangeError && <p className="text-rose-500 text-[10px] font-bold">Incorrect current password.</p>}
+                        <button 
+                          disabled={newAdminPassword.length < 6 || !oldAdminPassword}
+                          onClick={() => {
+                            if (oldAdminPassword === (securitySettings.adminPassword || 'admin123')) {
+                              setAdminPassword(newAdminPassword);
+                              setShowPasswordReset(false);
+                              setNewAdminPassword('');
+                              setOldAdminPassword('');
+                              setPasswordChangeError(false);
+                            } else {
+                              setPasswordChangeError(true);
+                            }
+                          }}
+                          className="w-full bg-slate-900 dark:bg-teal-600 text-white py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
+                        >
+                          Update Credentials
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">App Lock Protection</p>
+                      <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Secure your data with a mandatory PIN check</p>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      {securitySettings.pin && (
+                        <>
+                          <button 
+                            onClick={() => setIsChangingPin(true)}
+                            className="text-[10px] font-black text-teal-600 hover:text-teal-700 dark:text-teal-400 uppercase tracking-widest"
+                          >
+                            Change PIN
+                          </button>
+                          <button 
+                            onClick={disablePin}
+                            className="text-[10px] font-black text-rose-500 hover:text-rose-600 uppercase tracking-widest"
+                          >
+                            Disable PIN
+                          </button>
+                        </>
+                      )}
+                      <div 
+                        onClick={handleToggleSecurity}
+                        className={`w-10 h-5 rounded-full cursor-pointer transition-all relative ${securitySettings.isLocked ? 'bg-rose-500' : 'bg-slate-200 dark:bg-slate-700'}`}
+                      >
+                        <div className={`absolute top-1 w-3 h-3 bg-white rounded-sm transition-all shadow-sm ${securitySettings.isLocked ? 'left-6' : 'left-1'}`}></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {isChangingPin && (
+                    <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                      <div className="space-y-4">
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Current PIN</label>
+                          <input 
+                            type="password"
+                            maxLength={4}
+                            value={oldPin}
+                            onChange={(e) => setOldPin(e.target.value.replace(/\D/g, ''))}
+                            className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">New PIN</label>
+                          <input 
+                            type="password"
+                            maxLength={4}
+                            value={newPin}
+                            onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+                            className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500"
+                          />
+                        </div>
+                      </div>
+                      {pinChangeError && <p className="text-rose-500 text-[10px] font-bold">Incorrect current PIN.</p>}
+                      <div className="flex gap-3">
+                        <button 
+                          onClick={() => { setIsChangingPin(false); setOldPin(''); setNewPin(''); setPinChangeError(false); }}
+                          className="flex-1 py-2.5 text-xs font-bold text-slate-500 bg-slate-100 dark:bg-slate-800 rounded-lg uppercase tracking-widest"
+                        >
+                          Cancel
+                        </button>
+                        <button 
+                          disabled={newPin.length < 4 || oldPin.length < 4}
+                          onClick={() => {
+                            if (oldPin === securitySettings.pin) {
+                              setSecuritySettings({ ...securitySettings, pin: newPin });
+                              const owner = employees.find(e => e.role === 'owner');
+                              if (owner) {
+                                updateEmployee(owner.id, { pin: newPin });
+                              }
+                              setIsChangingPin(false);
+                              setOldPin('');
+                              setNewPin('');
+                              setPinChangeError(false);
+                            } else {
+                              setPinChangeError(true);
+                            }
+                          }}
+                          className="flex-1 bg-slate-900 dark:bg-teal-600 text-white py-2.5 rounded-lg text-xs font-black uppercase tracking-widest disabled:opacity-50"
+                        >
+                          Change PIN
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {securitySettings.isLocked && (
+                    <div className="flex items-center justify-between animate-in fade-in slide-in-from-right-4 duration-300">
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">Biometric Authentication</p>
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Allow login via fingerprint or facial recognition</p>
+                      </div>
+                      <div 
+                        onClick={() => setSecuritySettings({ ...securitySettings, biometricsEnabled: !securitySettings.biometricsEnabled })}
+                        className={`w-10 h-5 rounded-full cursor-pointer transition-all relative ${securitySettings.biometricsEnabled ? 'bg-indigo-500' : 'bg-slate-200 dark:bg-slate-700'}`}
+                      >
+                        <div className={`absolute top-1 w-3 h-3 bg-white rounded-sm transition-all shadow-sm ${securitySettings.biometricsEnabled ? 'left-6' : 'left-1'}`}></div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                
+                <AnimatePresence>
+                  {showPinSetup && (
+                    <motion.div 
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      className="mt-8 pt-8 border-t border-slate-100 dark:border-slate-800 space-y-6"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <div className="max-w-xs mx-auto text-center space-y-4">
+                        <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">Setup 4-Digit Security PIN</p>
+                        <input 
+                          type="password" 
+                          maxLength={4}
+                          value={newPin}
+                          onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
+                          placeholder="••••"
+                          className="w-full text-center text-3xl font-black bg-slate-50 dark:bg-slate-800 border-none rounded-2xl py-4 tracking-[1em] outline-none focus:ring-2 focus:ring-emerald-500 transition-all dark:text-white"
+                        />
+                        <div className="flex gap-4">
+                          <button 
+                            onClick={() => setShowPinSetup(false)}
+                            className="flex-1 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest"
+                          >
+                            Cancel
+                          </button>
+                          <button 
+                            disabled={newPin.length < 4}
+                            onClick={handleSavePin}
+                            className="flex-1 bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
+                          >
+                            Enable Lock
+                          </button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+
+            {activeSettingsTab === 'danger' && (
+              <div className="bg-rose-50/50 dark:bg-rose-950/10 rounded-2xl border border-rose-100 dark:border-rose-900/50 p-8 shadow-sm transition-colors overflow-hidden">
+                <h3 className="font-bold text-rose-500 text-xs uppercase tracking-[0.2em] mb-8 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4" /> Danger Zone
+                </h3>
+                
+                <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+                  <div className="text-center md:text-left">
+                    <p className="font-bold text-slate-900 dark:text-rose-200 text-sm tracking-tight">Reset All Application Data</p>
+                    <p className="text-[10px] text-slate-500 dark:text-rose-400 font-bold uppercase tracking-widest mt-0.5">This will erase all sales, inventory, and profile settings permanently.</p>
+                  </div>
+                  
+                  {!showResetConfirm ? (
+                    <button 
+                      onClick={() => setShowResetConfirm(true)}
+                      className="bg-rose-600 hover:bg-rose-700 text-white px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-lg shadow-rose-500/20"
+                    >
+                      Factory Reset
                     </button>
+                  ) : (
+                    <motion.div 
+                      initial={{ opacity: 0, x: 20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      className="flex flex-col gap-3 w-full md:w-auto"
+                    >
+                      <div className="space-y-3">
+                        <p className="text-[9px] font-black text-rose-500 uppercase tracking-widest text-center">Enter Admin Password to Confirm</p>
+                        <input 
+                          type="password"
+                          value={resetPin}
+                          onChange={(e) => setResetPin(e.target.value)}
+                          placeholder="Admin password"
+                          className={`w-full px-4 text-center font-bold bg-white dark:bg-slate-900 border ${resetError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-rose-200 dark:border-slate-800'} rounded-xl py-3 focus:outline-none dark:text-white transition-all`}
+                        />
+                        <div className="flex gap-2">
+                          <button 
+                            onClick={() => { setShowResetConfirm(false); setResetPin(''); setResetError(false); }}
+                            className="flex-1 py-2 text-[9px] font-black text-slate-400 uppercase tracking-widest"
+                          >
+                            Abort
+                          </button>
+                          <button 
+                            disabled={resetPin.length < 1}
+                            onClick={handleResetData}
+                            className="flex-1 bg-rose-600 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50 px-4"
+                          >
+                            Confirm Reset
+                          </button>
+                        </div>
+                      </div>
+                    </motion.div>
                   )}
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Security Settings */}
-        <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 shadow-sm transition-colors">
-          <h3 className="font-bold text-slate-400 dark:text-slate-500 text-xs uppercase tracking-[0.2em] mb-8 flex items-center gap-2">
-            <Shield className="w-4 h-4" /> Security Protocol
-          </h3>
-          <div className="space-y-8">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">Admin Password</p>
-                  <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Used for initial terminal authentication and higher permissions</p>
-                </div>
-                <button 
-                  onClick={() => setShowPasswordReset(!showPasswordReset)}
-                  className="text-[10px] font-black text-teal-600 uppercase tracking-widest hover:underline"
-                >
-                  {showPasswordReset ? 'Cancel' : 'Change Password'}
-                </button>
-              </div>
-              
-              {showPasswordReset && (
-                <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
-                   <div className="space-y-2">
-                      <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">New Admin Password</label>
-                      <input 
-                        type="password"
-                        value={newAdminPassword}
-                        onChange={(e) => setNewAdminPassword(e.target.value)}
-                        placeholder="Min 6 characters"
-                        className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
-                      />
-                   </div>
-                   <button 
-                    disabled={newAdminPassword.length < 6}
-                    onClick={() => {
-                      setAdminPassword(newAdminPassword);
-                      setShowPasswordReset(false);
-                      setNewAdminPassword('');
-                    }}
-                    className="w-full bg-slate-900 dark:bg-teal-600 text-white py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
-                   >
-                     Update Credentials
-                   </button>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">App Lock Protection</p>
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Secure your data with a mandatory PIN check</p>
-              </div>
-              <div 
-                onClick={handleToggleSecurity}
-                className={`w-10 h-5 rounded-full cursor-pointer transition-all relative ${securitySettings.isLocked ? 'bg-rose-500' : 'bg-slate-200 dark:bg-slate-700'}`}
-              >
-                <div className={`absolute top-1 w-3 h-3 bg-white rounded-sm transition-all shadow-sm ${securitySettings.isLocked ? 'left-6' : 'left-1'}`}></div>
-              </div>
-            </div>
-
-            {securitySettings.isLocked && (
-              <div className="flex items-center justify-between animate-in fade-in slide-in-from-right-4 duration-300">
-                <div>
-                  <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">Biometric Authentication</p>
-                  <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">Allow login via fingerprint or facial recognition</p>
-                </div>
-                <div 
-                  onClick={() => setSecuritySettings({ ...securitySettings, biometricsEnabled: !securitySettings.biometricsEnabled })}
-                  className={`w-10 h-5 rounded-full cursor-pointer transition-all relative ${securitySettings.biometricsEnabled ? 'bg-indigo-500' : 'bg-slate-200 dark:bg-slate-700'}`}
-                >
-                  <div className={`absolute top-1 w-3 h-3 bg-white rounded-sm transition-all shadow-sm ${securitySettings.biometricsEnabled ? 'left-6' : 'left-1'}`}></div>
-                </div>
-              </div>
             )}
-          </div>
-          
-          <AnimatePresence>
-            {showPinSetup && (
-              <motion.div 
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                className="mt-8 pt-8 border-t border-slate-100 dark:border-slate-800 space-y-6"
-              >
-                <div className="max-w-xs mx-auto text-center space-y-4">
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">Setup 4-Digit Security PIN</p>
-                  <input 
-                    type="password" 
-                    maxLength={4}
-                    value={newPin}
-                    onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
-                    placeholder="••••"
-                    className="w-full text-center text-3xl font-black bg-slate-50 dark:bg-slate-800 border-none rounded-2xl py-4 tracking-[1em] outline-none focus:ring-2 focus:ring-emerald-500 transition-all dark:text-white"
-                  />
-                  <div className="flex gap-4">
-                    <button 
-                      onClick={() => setShowPinSetup(false)}
-                      className="flex-1 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest"
-                    >
-                      Cancel
-                    </button>
-                    <button 
-                      disabled={newPin.length < 4}
-                      onClick={handleSavePin}
-                      className="flex-1 bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
-                    >
-                      Enable Lock
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          </motion.div>
+        </AnimatePresence>
         </div>
-
-        {/* Danger Zone */}
-        <div className="bg-rose-50/50 dark:bg-rose-950/10 rounded-2xl border border-rose-100 dark:border-rose-900/50 p-8 shadow-sm transition-colors overflow-hidden">
-          <h3 className="font-bold text-rose-500 text-xs uppercase tracking-[0.2em] mb-8 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4" /> Danger Zone
-          </h3>
-          
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-            <div className="text-center md:text-left">
-              <p className="font-bold text-slate-900 dark:text-rose-200 text-sm tracking-tight">Reset All Application Data</p>
-              <p className="text-[10px] text-slate-500 dark:text-rose-400 font-bold uppercase tracking-widest mt-0.5">This will erase all sales, inventory, and profile settings permanently.</p>
-            </div>
-            
-            {!showResetConfirm ? (
-              <button 
-                onClick={() => setShowResetConfirm(true)}
-                className="bg-rose-600 hover:bg-rose-700 text-white px-8 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-lg shadow-rose-500/20"
-              >
-                Factory Reset
-              </button>
-            ) : (
-              <motion.div 
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                className="flex flex-col gap-3 w-full md:w-auto"
-              >
-                {securitySettings.pin ? (
-                  <div className="space-y-3">
-                    <p className="text-[9px] font-black text-rose-500 uppercase tracking-widest text-center">Enter PIN to Confirm</p>
-                    <input 
-                      type="password"
-                      maxLength={4}
-                      value={resetPin}
-                      onChange={(e) => setResetPin(e.target.value.replace(/\D/g, ''))}
-                      placeholder="••••"
-                      className={`w-full text-center text-xl font-black bg-white dark:bg-slate-900 border ${resetError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-rose-200 dark:border-slate-800'} rounded-xl py-2 tracking-[0.5em] focus:outline-none dark:text-white transition-all`}
-                    />
-                    <div className="flex gap-2">
-                      <button 
-                        onClick={() => { setShowResetConfirm(false); setResetPin(''); }}
-                        className="flex-1 py-2 text-[9px] font-black text-slate-400 uppercase tracking-widest"
-                      >
-                        Abort
-                      </button>
-                      <button 
-                        disabled={resetPin.length < 4}
-                        onClick={handleResetData}
-                        className="flex-1 bg-rose-600 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50 px-4"
-                      >
-                        Confirm
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-[9px] font-black text-rose-500 uppercase tracking-widest text-center">Are you absolutely sure?</p>
-                    <div className="flex gap-2">
-                      <button 
-                        onClick={() => setShowResetConfirm(false)}
-                        className="flex-1 py-2 text-[9px] font-black text-slate-400 uppercase tracking-widest"
-                      >
-                        Cancel
-                      </button>
-                      <button 
-                        onClick={handleResetData}
-                        className="flex-1 bg-rose-600 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all active:scale-95 px-4"
-                      >
-                        Yes, Reset
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </motion.div>
-            )}
-          </div>
-        </div>
-
-
-        <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 space-y-8 shadow-sm transition-colors">
-          <div>
-            <h3 className="font-bold text-slate-800 dark:text-white text-xs uppercase tracking-[0.2em] mb-8">System Preferences</h3>
-            <div className="space-y-8">
-              {[
-                { label: 'Automated Alerts', desc: 'Push notifications for critical threshold breaches', checked: true },
-                { label: 'Account & Permissions', desc: 'Manage access levels and multi-user configurations', checked: true },
-                { label: 'Dark Mode Appearance', desc: 'Sleek dark interface for reduced eye strain', checked: theme === 'dark', onClick: toggleTheme },
-              ].map((item, i) => (
-                <div key={i} className="flex items-center justify-between group">
-                  <div>
-                    <p className="font-bold text-slate-900 dark:text-white text-sm tracking-tight">{item.label}</p>
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mt-0.5">{item.desc}</p>
-                  </div>
-                  <div 
-                    onClick={item.onClick}
-                    className={`w-10 h-5 rounded-full cursor-pointer transition-all relative ${item.checked ? 'bg-teal-600 dark:bg-emerald-600' : 'bg-slate-200 dark:bg-slate-700'}`}
-                  >
-                    <div className={`absolute top-1 w-3 h-3 bg-white rounded-sm transition-all shadow-sm ${item.checked ? 'left-6' : 'left-1'}`}></div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-          
-          <div className="pt-8 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-4">
-             <button className="px-6 py-2.5 text-[10px] font-bold text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors uppercase tracking-widest">Discard</button>
-             <button className="bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white px-6 py-2.5 rounded-md text-[10px] font-bold hover:bg-slate-800 transition-all active:scale-95 uppercase tracking-widest">Save Settings</button>
-          </div>
-        </div>
-      </div>
+      )}
     </div>
   );
 };
 
 const SyncAuthView = ({ onClose, onAuthSuccess }: { onClose: () => void, onAuthSuccess: () => void }) => {
-  const { signInWithCredentials } = useApp();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(false);
+  const { signIn } = useApp();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSignIn = async () => {
     setIsSubmitting(true);
-    setError(false);
-    const success = await signInWithCredentials(email, password);
-    if (success) {
+    try {
+      await signIn();
       onAuthSuccess();
-    } else {
-      setError(true);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setIsSubmitting(false);
     }
-    setIsSubmitting(false);
   };
 
   return (
@@ -2986,48 +3623,15 @@ const SyncAuthView = ({ onClose, onAuthSuccess }: { onClose: () => void, onAuthS
         <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Sync Authorization</h3>
         <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors"><X className="w-5 h-5" /></button>
       </div>
-      <p className="text-xs text-slate-500 mb-6 font-medium">Please sign in with your administrator credentials to proceed with cloud operations.</p>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-2">
-          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Email Address</label>
-          <input 
-            type="email" 
-            autoFocus
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
-            placeholder="admin@stocksync.com"
-          />
-        </div>
-        <div className="space-y-2">
-          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Master Password</label>
-          <input 
-            type="password" 
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
-            placeholder="••••••••"
-          />
-        </div>
-        {error && (
-          <motion.p 
-            initial={{ opacity: 0, y: -5 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="text-rose-500 text-[10px] font-bold uppercase tracking-wide bg-rose-50 dark:bg-rose-900/20 p-2 rounded flex items-center gap-2"
-          >
-            <AlertTriangle className="w-3 h-3" /> Login Failed: Invalid Credentials
-          </motion.p>
-        )}
-        <button 
-          type="submit"
-          disabled={isSubmitting}
-          className="w-full py-4 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-black text-[10px] uppercase tracking-[0.2em] shadow-lg disabled:opacity-50 transition-all active:scale-95"
-        >
-          {isSubmitting ? 'Authenticating...' : 'Authorize Cloud Sync'}
-        </button>
-      </form>
+      <p className="text-xs text-slate-500 mb-6 font-medium">Please sign in with your online account to proceed with cloud operations.</p>
+      
+      <button 
+        onClick={handleSignIn}
+        disabled={isSubmitting}
+        className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-[10px] uppercase tracking-[0.2em] shadow-lg disabled:opacity-50 transition-all active:scale-95"
+      >
+        {isSubmitting ? 'Authenticating...' : 'Sign in with Google'}
+      </button>
     </motion.div>
   );
 };

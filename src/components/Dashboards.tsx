@@ -8,7 +8,10 @@ import {
   Users,
   Bell,
   ChevronRight,
-  AlertTriangle
+  AlertTriangle,
+  Wallet,
+  CreditCard,
+  ShoppingCart
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -19,12 +22,13 @@ interface StatCardProps {
   trend?: number;
   color: string;
   titleColor?: string;
+  bgClass?: string;
 }
 
-const StatCard = ({ title, value, icon: Icon, trend, color, isPrimary, titleColor }: StatCardProps & { isPrimary?: boolean }) => (
+const StatCard = ({ title, value, icon: Icon, trend, color, isPrimary, titleColor, bgClass }: StatCardProps & { isPrimary?: boolean }) => (
   <div className={`p-5 rounded-2xl transition-all shadow-sm ${
     isPrimary 
-      ? 'bg-[#004d40] dark:bg-[#002d26] border-none text-white' 
+      ? `${bgClass || 'bg-[#004d40]'} dark:opacity-90 border-none text-white` 
       : 'bg-white dark:bg-[#0c1522] border border-slate-100 dark:border-slate-800'
   }`}>
     <div className="flex flex-col gap-3">
@@ -44,21 +48,54 @@ const StatCard = ({ title, value, icon: Icon, trend, color, isPrimary, titleColo
 );
 
 export const RetailerDashboard = () => {
-   const { sales, setActiveTab, products, currentShopId, currentShop } = useApp();
-  
+   const { sales, expenses, setActiveTab, products, currentShopId, currentShop, currentUser } = useApp();
+   
+   const role = currentUser?.role || 'staff';
+
+   const roleConfigs = {
+    owner: {
+      bgPrimary: 'bg-teal-900',
+      textPrimary: 'text-teal-100',
+      greeting: 'Owner Operations',
+      btnClass: 'bg-teal-900 hover:bg-teal-950 shadow-teal-900/10'
+    },
+    manager: {
+      bgPrimary: 'bg-violet-900',
+      textPrimary: 'text-violet-100',
+      greeting: 'Management View',
+      btnClass: 'bg-violet-900 hover:bg-violet-950 shadow-violet-900/10'
+    },
+    staff: {
+      bgPrimary: 'bg-amber-700',
+      textPrimary: 'text-amber-100',
+      greeting: 'Staff Terminal',
+      btnClass: 'bg-amber-700 hover:bg-amber-800 shadow-amber-900/10'
+    }
+  };
+  const config = roleConfigs[role as keyof typeof roleConfigs];
+
   const shopSales = sales.filter(s => s.shopId === currentShopId);
   const shopProducts = products.filter(p => p.shopId === currentShopId);
+  const shopExpenses = expenses.filter(e => e.shopId === currentShopId);
 
   // Filter today's sales
   const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
   const todaySales = shopSales.filter(s => s.date === today);
+  const todayExpenses = shopExpenses.filter(e => e.date === today);
 
   const totalSalesToday = todaySales.reduce((acc, s) => acc + s.totalPrice, 0);
-  const totalProfitToday = todaySales.reduce((acc, s) => {
-    const product = shopProducts.find(p => p.id === s.productId);
-    const cost = (product?.costPrice || 0) * s.quantity;
-    return acc + (s.totalPrice - cost);
-  }, 0);
+  
+  // Expenses Record
+  const totalPurchasesToday = todayExpenses.filter(e => e.category === 'Purchase').reduce((acc, e) => acc + e.amount, 0);
+  const totalExpensesToday = todayExpenses.filter(e => e.category === 'Operating' || e.category === 'Misc').reduce((acc, e) => acc + e.amount, 0);
+  const profitLossToday = totalSalesToday - (totalPurchasesToday + totalExpensesToday);
+
+  // Service Provider Calculations
+  const isService = currentShop?.type === 'service';
+  const serviceIncomeToday = totalSalesToday; // Assuming service income is recorded via sales
+  const operatingCostsToday = todayExpenses.filter(e => e.category === 'Operating' || e.category === 'Purchase').reduce((acc, e) => acc + e.amount, 0);
+  const miscExpensesToday = todayExpenses.filter(e => e.category === 'Misc').reduce((acc, e) => acc + e.amount, 0);
+  const serviceProfitLossToday = serviceIncomeToday - (operatingCostsToday + miscExpensesToday);
 
   const totalCreditToday = todaySales
     .filter(s => s.paymentMethod === 'credit')
@@ -87,26 +124,28 @@ export const RetailerDashboard = () => {
     <div className="space-y-6 max-w-4xl mx-auto pb-24 md:pb-8">
       <div className="sticky top-0 z-20 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 border-b border-slate-200 dark:border-slate-800 transition-all flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter uppercase">{currentShop?.shopName || 'Retailer Hub'}</h2>
-          <p className="text-slate-500 dark:text-slate-400 font-bold text-[10px] tracking-widest uppercase leading-none mt-1">Operational Command</p>
+          <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter uppercase">{currentShop?.shopName || 'Dashboard'}</h2>
+          <p className="text-slate-500 dark:text-slate-400 font-bold text-[10px] tracking-widest uppercase leading-none mt-1">{config.greeting}</p>
         </div>
         <div className="relative">
-          <button 
-            onClick={() => setActiveTab('inventory')}
-            className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 transition-all relative group"
-          >
-            <Bell className="w-5 h-5 text-slate-600 dark:text-slate-400 group-hover:scale-110 transition-transform" />
-            {totalAlerts > 0 && (
-              <span className="absolute top-0 right-0 w-4 h-4 bg-rose-500 border-2 border-white dark:border-slate-900 rounded-full text-[8px] font-black text-white flex items-center justify-center">
-                {totalAlerts}
-              </span>
-            )}
-          </button>
+          {!isService && (
+            <button 
+              onClick={() => setActiveTab('inventory')}
+              className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 transition-all relative group"
+            >
+              <Bell className="w-5 h-5 text-slate-600 dark:text-slate-400 group-hover:scale-110 transition-transform" />
+              {totalAlerts > 0 && (
+                <span className="absolute top-0 right-0 w-4 h-4 bg-rose-500 border-2 border-white dark:border-slate-900 rounded-full text-[8px] font-black text-white flex items-center justify-center">
+                  {totalAlerts}
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
       {/* Critical Alerts Console */}
-      {totalAlerts > 0 && (
+      {!isService && totalAlerts > 0 && (
         <div className="grid grid-cols-1 gap-2">
           {expiredProducts.length > 0 && (
             <motion.div 
@@ -161,83 +200,157 @@ export const RetailerDashboard = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard 
-          title="Gross Revenue (Today)" 
-          value={`Shs ${totalSalesToday.toLocaleString()}`} 
-          icon={ArrowUpRight} 
-          isPrimary
-          color=""
-        />
-        <StatCard 
-          title="Net Profit (Today)" 
-          value={`Shs ${totalProfitToday.toLocaleString()}`} 
-          icon={TrendingUp} 
-          titleColor="text-teal-600 dark:text-emerald-400"
-          color=""
-        />
-        <div onClick={() => setActiveTab('credit')} className="cursor-pointer">
-          <StatCard 
-            title="Today's Credit" 
-            value={`Shs ${totalCreditToday.toLocaleString()}`} 
-            icon={Clock} 
-            titleColor="text-amber-500 dark:text-amber-400"
-            color=""
-          />
-        </div>
-        <StatCard 
-          title="Customers (Today)" 
-          value={totalCustomersToday} 
-          icon={Users} 
-          titleColor="text-indigo-500 dark:text-indigo-400"
-          color=""
-        />
+      <div className={`grid grid-cols-2 md:grid-cols-${role !== 'staff' ? '4' : '2'} gap-4`}>
+        {isService ? (
+          <>
+            <StatCard 
+              title="Service Income" 
+              value={`Shs ${serviceIncomeToday.toLocaleString()}`} 
+              icon={Wallet} 
+              isPrimary
+              color=""
+              bgClass={config.bgPrimary}
+            />
+            {role !== 'staff' && (
+              <>
+                <StatCard 
+                  title="Operating Costs" 
+                  value={`Shs ${operatingCostsToday.toLocaleString()}`} 
+                  icon={TrendingUp} 
+                  titleColor="text-rose-500 dark:text-rose-400"
+                  color=""
+                />
+                <StatCard 
+                  title="Misc Expenses" 
+                  value={`Shs ${miscExpensesToday.toLocaleString()}`} 
+                  icon={CreditCard} 
+                  titleColor="text-amber-500 dark:text-amber-400"
+                  color=""
+                />
+                <StatCard 
+                  title="Profit / Loss" 
+                  value={`Shs ${serviceProfitLossToday.toLocaleString()}`} 
+                  icon={TrendingUp} 
+                  titleColor={serviceProfitLossToday >= 0 ? "text-teal-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"}
+                  color=""
+                />
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <StatCard 
+              title="Total Sales" 
+              value={`Shs ${totalSalesToday.toLocaleString()}`} 
+              icon={Wallet} 
+              isPrimary
+              color=""
+              bgClass={config.bgPrimary}
+            />
+            {role !== 'staff' && (
+              <>
+                <StatCard 
+                  title="Purchases" 
+                  value={`Shs ${totalPurchasesToday.toLocaleString()}`} 
+                  icon={ShoppingCart} 
+                  titleColor="text-amber-500 dark:text-amber-400"
+                  color=""
+                />
+                <StatCard 
+                  title="Expenses" 
+                  value={`Shs ${totalExpensesToday.toLocaleString()}`} 
+                  icon={CreditCard} 
+                  titleColor="text-rose-500 dark:text-rose-400"
+                  color=""
+                />
+                <StatCard 
+                  title="Profit / Loss" 
+                  value={`Shs ${profitLossToday.toLocaleString()}`} 
+                  icon={TrendingUp} 
+                  titleColor={profitLossToday >= 0 ? "text-teal-600 dark:text-emerald-400" : "text-rose-500 dark:text-rose-400"}
+                  color=""
+                />
+              </>
+            )}
+          </>
+        )}
       </div>
 
       <div className="space-y-4">
         <div className="flex items-center justify-between pt-4">
           <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-[0.2em] opacity-70">Main Operations</h3>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className={`grid grid-cols-1 sm:grid-cols-${isService ? '3' : '2'} gap-4`}>
            <button 
              onClick={() => setActiveTab('sales')}
-             className="flex items-center gap-4 p-6 bg-[#004d40] text-white rounded-2xl hover:bg-[#00332a] transition-all shadow-xl shadow-teal-900/10 active:scale-95 text-left border-none"
+             className={`flex items-center gap-4 p-6 ${config.btnClass} text-white rounded-2xl transition-all shadow-xl active:scale-95 text-left border-none`}
            >
               <div className="p-3 bg-white/10 rounded-xl shrink-0">
-                 <TrendingUp className="w-8 h-8 text-white" />
+                 <ShoppingCart className="w-8 h-8 text-white" />
               </div>
               <div>
-                 <p className="text-lg font-black leading-tight uppercase tracking-wider">Record Sale</p>
+                 <p className="text-lg font-black leading-tight uppercase tracking-wider">{isService ? 'Income Entry' : 'Record Sale'}</p>
                  <p className="text-xs text-teal-100 font-medium opacity-80">Instant transaction</p>
               </div>
            </button>
-           <button 
-             onClick={() => setActiveTab('inventory')}
-             className="flex items-center gap-4 p-6 bg-white dark:bg-[#0c1522] border-2 border-teal-600/20 dark:border-teal-500/20 rounded-2xl hover:border-teal-500 transition-all shadow-lg active:scale-95 text-left group"
-           >
-              <div className="p-3 bg-teal-50 dark:bg-teal-900/40 rounded-xl shrink-0 group-hover:bg-teal-100 transition-colors">
-                 <Package className="w-8 h-8 text-teal-600 dark:text-teal-400" />
-              </div>
-              <div>
-                 <p className="text-lg font-black text-slate-900 dark:text-white leading-tight uppercase tracking-wider">Manage Stock</p>
-                 <p className="text-xs text-slate-400 font-medium">Inventory control</p>
-              </div>
-           </button>
+           {isService ? (
+             <>
+               <button 
+                 onClick={() => setActiveTab('bookings')}
+                 className="flex items-center gap-4 p-6 bg-white dark:bg-[#0c1522] border-2 border-teal-600/20 dark:border-teal-500/20 rounded-2xl hover:border-teal-500 transition-all shadow-lg active:scale-95 text-left group"
+               >
+                  <div className="p-3 bg-teal-50 dark:bg-teal-900/40 rounded-xl shrink-0 group-hover:bg-teal-100 transition-colors">
+                     <Clock className="w-8 h-8 text-teal-600 dark:text-teal-400" />
+                  </div>
+                  <div>
+                     <p className="text-lg font-black text-slate-900 dark:text-white leading-tight uppercase tracking-wider">Bookings</p>
+                     <p className="text-xs text-slate-400 font-medium">Manage Appointments</p>
+                  </div>
+               </button>
+               <button 
+                 onClick={() => setActiveTab('services')}
+                 className="flex items-center gap-4 p-6 bg-white dark:bg-[#0c1522] border-2 border-teal-600/20 dark:border-teal-500/20 rounded-2xl hover:border-teal-500 transition-all shadow-lg active:scale-95 text-left group"
+               >
+                  <div className="p-3 bg-teal-50 dark:bg-teal-900/40 rounded-xl shrink-0 group-hover:bg-teal-100 transition-colors">
+                     <Package className="w-8 h-8 text-teal-600 dark:text-teal-400" />
+                  </div>
+                  <div>
+                     <p className="text-lg font-black text-slate-900 dark:text-white leading-tight uppercase tracking-wider">Packages</p>
+                     <p className="text-xs text-slate-400 font-medium">Manage Services</p>
+                  </div>
+               </button>
+             </>
+           ) : (
+             <button 
+               onClick={() => setActiveTab('inventory')}
+               className="flex items-center gap-4 p-6 bg-white dark:bg-[#0c1522] border-2 border-teal-600/20 dark:border-teal-500/20 rounded-2xl hover:border-teal-500 transition-all shadow-lg active:scale-95 text-left group"
+             >
+                <div className="p-3 bg-teal-50 dark:bg-teal-900/40 rounded-xl shrink-0 group-hover:bg-teal-100 transition-colors">
+                   <Package className="w-8 h-8 text-teal-600 dark:text-teal-400" />
+                </div>
+                <div>
+                   <p className="text-lg font-black text-slate-900 dark:text-white leading-tight uppercase tracking-wider">Manage Stock</p>
+                   <p className="text-xs text-slate-400 font-medium">Inventory control</p>
+                </div>
+             </button>
+           )}
         </div>
       </div>
 
-      <div className="pt-8">
-        <button 
-          onClick={() => setActiveTab('reports')}
-          className="w-full flex items-center justify-between p-4 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-all"
-        >
-          <div className="flex items-center gap-3">
-             <ArrowUpRight className="w-5 h-5 text-teal-600" />
-             <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-widest">View Detailed Analytics & Reports</span>
-          </div>
-          <ChevronRight className="w-4 h-4 text-slate-400" />
-        </button>
-      </div>
+      {role !== 'staff' && (
+        <div className="pt-8">
+          <button 
+            onClick={() => setActiveTab('reports')}
+            className="w-full flex items-center justify-between p-4 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-all"
+          >
+            <div className="flex items-center gap-3">
+               <ArrowUpRight className="w-5 h-5 text-teal-600" />
+               <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-widest">View Detailed Analytics & Reports</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

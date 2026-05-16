@@ -22,11 +22,7 @@ export const OrdersSection = () => {
 
   return (
     <div className="space-y-8">
-      <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-slate-200 dark:border-slate-800 transition-all">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Operations Queue</h2>
-          <p className="text-slate-500 dark:text-slate-400 mt-1 font-medium text-sm tracking-tight">{profile.toUpperCase()} LOGISTICS LOG</p>
-        </div>
+      <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 flex flex-col md:flex-row md:items-center justify-end gap-6 border-b border-slate-200 dark:border-slate-800 transition-all">
         <button className="bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white px-5 py-2.5 rounded-md text-[10px] font-bold flex items-center gap-2 hover:bg-slate-800 transition-all active:scale-95 uppercase tracking-widest">
            {profile === 'retailer' ? 'Submit Procurement' : 'Authorize Dispatch'}
         </button>

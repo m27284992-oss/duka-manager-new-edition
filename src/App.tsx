@@ -9,17 +9,17 @@ import { Shell } from './components/Shell';
 import { UserGuide } from './components/UserGuide';
 import { RetailerDashboard } from './components/Dashboards';
 import { InventorySection, SalesSection, SettingsSection, ReportsSection, CreditSection, SyncSection } from './components/Sections';
+import { ExpensesSection, BookingsSection, ServiceIncomeSection, ServicesCatalogSection } from './components/ServiceSections';
 import { AccountsAndPermissions } from './components/AccountsAndPermissions';
 import { LockScreen } from './components/LockScreen';
+import { SignInModal } from './components/SignInModal';
 import { AnimatePresence } from 'motion/react';
 
 function NavigationManager() {
-  const { activeTab, setActiveTab, securitySettings, user, isAuthenticated, setIsAuthenticated } = useApp();
-  const [lockDismissed, setLockDismissed] = useState(false);
+  const { activeTab, setActiveTab, currentUser, googleUser, isAuthReady } = useApp();
 
-  // 1. Force Login if no user exists
-  // 2. Force PIN if pin is set and not authenticated
-  const showLock = !lockDismissed && (!user || (securitySettings.pin && !isAuthenticated));
+  const showSignIn = !googleUser && isAuthReady;
+  const showLock = googleUser && !currentUser;
 
   const renderContent = () => {
     switch (activeTab) {
@@ -27,10 +27,16 @@ function NavigationManager() {
         return <RetailerDashboard />;
       case 'inventory':
         return <InventorySection />;
+      case 'services':
+        return <ServicesCatalogSection />;
       case 'credit':
         return <CreditSection />;
       case 'sales':
         return <SalesSection />;
+      case 'expenses':
+        return <ExpensesSection />;
+      case 'bookings':
+        return <BookingsSection />;
       case 'reports':
         return <ReportsSection />;
       case 'sync':
@@ -49,18 +55,22 @@ function NavigationManager() {
   return (
     <>
       <AnimatePresence>
+        {showSignIn && (
+          <SignInModal isOpen={true} onClose={() => {}} />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {showLock && (
           <LockScreen 
             onUnlock={() => {
-              setIsAuthenticated(true);
-              setLockDismissed(false);
+              // Current User is already set inside LockScreen
             }} 
-            onClose={() => setLockDismissed(true)}
           />
         )}
       </AnimatePresence>
       
-      {!showLock && (
+      {!showSignIn && !showLock && (
         <Shell activeTab={activeTab} setActiveTab={setActiveTab}>
           {renderContent()}
         </Shell>
