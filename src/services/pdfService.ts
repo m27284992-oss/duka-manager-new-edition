@@ -223,46 +223,72 @@ export const shareToSMS = async (text: string, phone?: string) => {
   }
 };
 
-export const saveOrSharePDF = async (doc: jsPDF, filename: string) => {
+export const saveOrSharePDF = async (doc: jsPDF, filename: string, mode: 'save' | 'share' = 'share') => {
   if (Capacitor.isNativePlatform()) {
     try {
       const dataUri = doc.output('datauristring');
       const base64 = dataUri.split(',')[1];
-      
-      console.log('Writing file to cache...', filename);
-      const writeReq = await Filesystem.writeFile({
-        path: filename.endsWith('.pdf') ? filename : `${filename}.pdf`,
-        data: base64,
-        directory: Directory.Cache
-      });
-      console.log('File written, URI:', writeReq.uri);
-      
-      await Share.share({
-        title: filename,
-        url: writeReq.uri,
-      });
-      console.log('Share initiated successfully');
+      const safeFilename = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
+
+      if (mode === 'save') {
+        console.log('Writing file to documents...', safeFilename);
+        const writeReq = await Filesystem.writeFile({
+          path: safeFilename,
+          data: base64,
+          directory: Directory.Documents
+        });
+        console.log('File written to documents, URI:', writeReq.uri);
+        alert(`PDF saved successfully to your Documents folder:\n${safeFilename}`);
+      } else {
+        console.log('Writing file to cache...', safeFilename);
+        const writeReq = await Filesystem.writeFile({
+          path: safeFilename,
+          data: base64,
+          directory: Directory.Cache
+        });
+        console.log('File written to cache, URI:', writeReq.uri);
+        
+        await Share.share({
+          title: filename,
+          files: [writeReq.uri],
+        });
+        console.log('Share initiated successfully');
+      }
     } catch (error: any) {
-      console.error('Error sharing pdf natively:', error);
-      alert('Could not share PDF: ' + (error.message || String(error)));
+      console.error(`Error in native PDF export (${mode}):`, error);
+      alert(`Could not export PDF: ` + (error.message || String(error)));
     }
   } else {
-    try {
-      const blob = doc.output('blob');
-      const file = new File([blob], filename, { type: 'application/pdf' });
-      
-      // Try using the Web Share API if available and supports files
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: filename,
-        });
-        return;
+    if (mode === 'save') {
+      doc.save(filename);
+    } else {
+      try {
+        const blob = doc.output('blob');
+        const file = new File([blob], filename, { type: 'application/pdf' });
+        
+        // Try using the Web Share API if available and supports files
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: filename,
+          });
+          return;
+        }
+      } catch (error) {
+        const err = error as any;
+        const isCancellation = 
+          err?.name === 'AbortError' || 
+          err?.message?.toLowerCase().includes('cancel') ||
+          err?.message?.toLowerCase().includes('abort');
+        
+        if (isCancellation) {
+          console.log('Web share canceled by user');
+          return;
+        }
+        console.error('Web share failed, falling back to download:', error);
       }
-    } catch (error) {
-      console.error('Web share failed, falling back to download:', error);
+      
+      doc.save(filename);
     }
-    
-    doc.save(filename);
   }
 };

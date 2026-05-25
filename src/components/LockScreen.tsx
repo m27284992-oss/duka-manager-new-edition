@@ -12,6 +12,10 @@ export const LockScreen = ({ onUnlock, onClose }: { onUnlock: () => void, onClos
   const [selectedUser, setSelectedUser] = useState<any | null>(null);
   const [isInitializing, setIsInitializing] = useState(false);
 
+  const displayEmployees = employees && employees.length > 0 ? employees : [
+    { id: 'owner-default', name: 'Owner', role: 'owner', pin: '0000', status: 'Active', devices: 1, permissions: ['all'] }
+  ];
+
   const handlePinInput = (digit: string) => {
     if (pin.length < 4) {
       setPin(prev => prev + digit);
@@ -93,7 +97,7 @@ export const LockScreen = ({ onUnlock, onClose }: { onUnlock: () => void, onClos
 
         {!selectedUser && (
           <div className="space-y-3 max-h-[40vh] overflow-y-auto custom-scrollbar">
-            {employees.map(emp => (
+            {displayEmployees.map(emp => (
               <button
                 key={emp.id}
                 onClick={() => setSelectedUser(emp)}

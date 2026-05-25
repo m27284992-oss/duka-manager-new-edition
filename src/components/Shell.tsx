@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp, UserProfile } from '../context/AppContext';
 import { SignInModal } from './SignInModal';
 import { DeleteConfirmationModal } from './DeleteConfirmationModal';
@@ -33,7 +33,10 @@ import {
   LogOut,
   Users,
   Banknote,
-  CalendarDays
+  CalendarDays,
+  MapPin,
+  Scissors,
+  Utensils
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -80,7 +83,7 @@ const NewShopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
         </div>
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div className="space-y-2">
-            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Outlet Name</label>
+            <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest"><Store className="w-3 h-3"/> Outlet Name</label>
             <input 
               required
               autoFocus
@@ -92,7 +95,7 @@ const NewShopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
             />
           </div>
           <div className="space-y-2">
-            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Owner/Manager Name</label>
+            <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest"><User className="w-3 h-3"/> Owner/Manager Name</label>
             <input 
               required
               type="text" 
@@ -102,7 +105,7 @@ const NewShopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
             />
           </div>
           <div className="space-y-2">
-            <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Location</label>
+            <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest"><MapPin className="w-3 h-3"/> Location</label>
             <input 
               type="text" 
               value={newShop.location}
@@ -123,7 +126,9 @@ const NewShopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
                     : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
                 }`}
               >
-                <span className="text-2xl mb-2">🛒</span>
+                <Store className={`w-8 h-8 mb-2 transition-colors ${
+                  newShop.type === 'retail' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                }`} />
                 <span className="text-xs font-bold uppercase tracking-widest">Retail Mode</span>
               </button>
               <button
@@ -135,9 +140,13 @@ const NewShopModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
                     : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
                 }`}
               >
-                <div className="flex gap-2">
-                  <span className="text-2xl mb-2">✂️</span>
-                  <span className="text-2xl mb-2">🍲</span>
+                <div className="flex gap-2 mb-2">
+                  <Scissors className={`w-5 h-5 transition-colors ${
+                    newShop.type === 'service' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                  }`} />
+                  <Utensils className={`w-5 h-5 transition-colors ${
+                    newShop.type === 'service' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                  }`} />
                 </div>
                 <span className="text-xs font-bold uppercase tracking-widest">Service Mode</span>
               </button>
@@ -221,12 +230,18 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
       currentUser,
       googleUser,
       signOut,
+      lockApp,
       isAdmin,
       isSyncing,
       syncData,
       deleteShop
     } = useApp();
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+    const [avatarError, setAvatarError] = useState(false);
+
+    useEffect(() => {
+      setAvatarError(false);
+    }, [googleUser?.photoURL]);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isShopMenuOpen, setIsShopMenuOpen] = useState(false);
   const [isNewShopModalOpen, setIsNewShopModalOpen] = useState(false);
@@ -408,10 +423,10 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
 
                   <NavItem
                     icon={Lock}
-                    label="Lock App"
+                    label="Switch User"
                     active={false}
                     onClick={() => {
-                      signOut();
+                      lockApp();
                     }}
                     collapsed={isSidebarCollapsed}
                   />
@@ -487,21 +502,38 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
               </button>
             )}
             
+            <button 
+              id="header-switch-user-btn"
+              onClick={() => lockApp()}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-teal-500/25 bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400 text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 shadow-sm hover:bg-teal-100/50 dark:hover:bg-teal-900/30"
+            >
+              <LogOut className="w-3 h-3" />
+              <span>Switch User</span>
+            </button>
+            
             <div className="relative group">
               <button 
-                onClick={() => signOut()}
-                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-95 group-hover:ring-2 group-hover:ring-teal-500/50 relative ${googleUser?.photoURL ? '' : 'bg-teal-600 border-teal-500 text-white'} shadow-lg shadow-teal-500/20 overflow-hidden`}
+                onClick={() => lockApp()}
+                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-all active:scale-95 group-hover:ring-2 group-hover:ring-teal-500/50 relative ${(googleUser?.photoURL && !avatarError) ? '' : 'bg-teal-600 border-teal-500 text-white'} shadow-lg shadow-teal-500/20 overflow-hidden`}
               >
-                {googleUser?.photoURL ? (
-                  <img src={googleUser.photoURL} alt="Profile" className="w-full h-full object-cover" />
+                {(googleUser?.photoURL && !avatarError) ? (
+                  <img 
+                    src={googleUser.photoURL} 
+                    alt="Profile" 
+                    className="w-full h-full object-cover" 
+                    onError={() => setAvatarError(true)}
+                    referrerPolicy="no-referrer"
+                  />
                 ) : (
-                  <span className="font-black text-xs">{currentUser.name.charAt(0)}</span>
+                  <span className="font-black text-sm uppercase">
+                    {(currentShop?.ownerName || currentUser?.name || 'A').trim().charAt(0)}
+                  </span>
                 )}
                 <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-[#050a11] rounded-full shadow-sm" />
               </button>
               <div className="absolute right-0 top-full mt-2 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity z-50">
                  <div className="bg-slate-900 text-white text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded shadow-xl whitespace-nowrap">
-                   {currentUser.name} - Click to Sign Out
+                   {currentUser?.name} - Lock / Switch User
                  </div>
               </div>
             </div>
@@ -510,7 +542,7 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
 
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto px-4 md:px-8 pb-24 md:pb-8 bg-slate-50 dark:bg-[#050a11] transition-colors">
-          <div className="max-w-7xl mx-auto">
+          <div className="w-full mx-auto">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -650,10 +682,10 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
 
                   <NavItem
                     icon={Lock}
-                    label="Lock App"
+                    label="Switch User"
                     active={false}
                     onClick={() => {
-                      signOut();
+                      lockApp();
                       setIsMobileMenuOpen(false);
                     }}
                   />

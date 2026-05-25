@@ -16,10 +16,10 @@ import { SignInModal } from './components/SignInModal';
 import { AnimatePresence } from 'motion/react';
 
 function NavigationManager() {
-  const { activeTab, setActiveTab, currentUser, googleUser, isAuthReady } = useApp();
+  const { activeTab, setActiveTab, currentUser, googleUser, isAuthReady, isOfflineMode } = useApp();
 
-  const showSignIn = !googleUser && isAuthReady;
-  const showLock = googleUser && !currentUser;
+  const showSignIn = !googleUser && isAuthReady && !isOfflineMode;
+  const showLock = !currentUser;
 
   const renderContent = () => {
     switch (activeTab) {

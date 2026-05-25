@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Banknote, CalendarDays, Plus, Clock, Search, X, Check, Trash2, Wallet, Package, Edit } from 'lucide-react';
+import { Banknote, CalendarDays, Plus, Clock, Search, X, Check, Trash2, Wallet, Package, Edit, User, Briefcase, Tag, FileText } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export const ServiceIncomeSection = () => {
@@ -119,7 +119,7 @@ export const ServiceIncomeSection = () => {
               </div>
               <form onSubmit={handleSubmit} className="p-6 space-y-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Service Given</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Briefcase className="w-3 h-3" /> Service Given</label>
                   <input 
                     required
                     autoFocus
@@ -131,7 +131,7 @@ export const ServiceIncomeSection = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Client Name (Optional)</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><User className="w-3 h-3" /> Client Name (Optional)</label>
                   <input 
                     type="text"
                     value={newIncome.clientName}
@@ -141,7 +141,7 @@ export const ServiceIncomeSection = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Amount Charged (SHS)</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Banknote className="w-3 h-3" /> Amount Charged (SHS)</label>
                   <input 
                     required
                     type="number"
@@ -151,7 +151,7 @@ export const ServiceIncomeSection = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Payment Method</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Wallet className="w-3 h-3" /> Payment Method</label>
                   <select 
                     value={newIncome.paymentMethod}
                     onChange={(e) => setNewIncome({...newIncome, paymentMethod: e.target.value as any})}
@@ -311,7 +311,7 @@ export const ExpensesSection = () => {
               </div>
               <form onSubmit={handleSubmit} className="p-6 space-y-5">
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Expense Category</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Tag className="w-3 h-3" /> Expense Category</label>
                   <select 
                     value={newExpense.category}
                     onChange={(e) => setNewExpense({...newExpense, category: e.target.value as any})}
@@ -323,7 +323,7 @@ export const ExpensesSection = () => {
                   </select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Description</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><FileText className="w-3 h-3" /> Description</label>
                   <input 
                     required
                     type="text"
@@ -334,7 +334,7 @@ export const ExpensesSection = () => {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Amount (SHS)</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Banknote className="w-3 h-3" /> Amount (SHS)</label>
                   <input 
                     required
                     type="number"
@@ -483,7 +483,7 @@ export const ServicesCatalogSection = () => {
               </div>
               <form onSubmit={handleSubmit} className="p-6 space-y-4">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Package Name</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Package className="w-3 h-3" /> Package Name</label>
                   <input 
                     required
                     autoFocus
@@ -495,7 +495,7 @@ export const ServicesCatalogSection = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Description (Optional)</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><FileText className="w-3 h-3" /> Description (Optional)</label>
                   <input 
                     type="text"
                     value={newPackage.description}
@@ -505,7 +505,7 @@ export const ServicesCatalogSection = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Price (SHS)</label>
+                  <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Banknote className="w-3 h-3" /> Price (SHS)</label>
                   <input 
                     required
                     type="number"
@@ -659,7 +659,7 @@ export const BookingsSection = () => {
               <form onSubmit={handleSubmit} className="p-6 space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1 col-span-2">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Client Name</label>
+                    <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><User className="w-3 h-3" /> Client Name</label>
                     <input 
                       required
                       type="text"
@@ -669,7 +669,7 @@ export const BookingsSection = () => {
                     />
                   </div>
                   <div className="space-y-1 col-span-2">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Service / Package</label>
+                    <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Package className="w-3 h-3" /> Service / Package</label>
                     <select 
                       required
                       value={newBooking.serviceOrProduct}
@@ -693,7 +693,7 @@ export const BookingsSection = () => {
                     )}
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Date</label>
+                    <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><CalendarDays className="w-3 h-3" /> Date</label>
                     <input 
                       type="date"
                       value={newBooking.date}
@@ -702,7 +702,7 @@ export const BookingsSection = () => {
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Time</label>
+                    <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Clock className="w-3 h-3" /> Time</label>
                     <input 
                       type="time"
                       value={newBooking.time}
@@ -711,7 +711,7 @@ export const BookingsSection = () => {
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Amount (SHS)</label>
+                    <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Banknote className="w-3 h-3" /> Amount (SHS)</label>
                     <input 
                       required
                       type="number"

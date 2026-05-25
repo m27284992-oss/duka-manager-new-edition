@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, signOut as fbSignOut } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer, collection, query, where, getDocs, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from 'firebase/firestore';
+import { getFirestore, doc, collection, query, where, getDocs, setDoc, updateDoc, deleteDoc, addDoc, serverTimestamp } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -49,14 +49,7 @@ export const signOut = async () => {
   await fbSignOut(auth);
 };
 
-// Test connection without blocking initialization
-setTimeout(() => {
-  getDocFromServer(doc(db, 'test', 'connection')).catch(error => {
-    if (error?.message?.includes('the client is offline')) {
-      console.error("Firebase is offline. Check network.");
-    }
-  });
-}, 2000);
+
 
 export enum OperationType {
   CREATE = 'create',
@@ -110,7 +103,6 @@ export {
   query,
   where,
   getDocs,
-  getDocFromServer,
   doc,
   setDoc,
   updateDoc,

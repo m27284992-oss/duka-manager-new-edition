@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Users, 
+  User,
   UserPlus, 
   ShieldAlert, 
   Trash2, 
@@ -193,7 +194,7 @@ const AddUserModal = ({ isOpen, onClose }: { isOpen: boolean, onClose: () => voi
         <form onSubmit={handleSubmit}>
           <div className="p-6 space-y-4">
             <div className="space-y-1">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Full Name</label>
+              <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><User className="w-3 h-3" /> Full Name</label>
               <input 
                 required
                 type="text" 
@@ -204,7 +205,7 @@ const AddUserModal = ({ isOpen, onClose }: { isOpen: boolean, onClose: () => voi
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">System Role</label>
+              <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><Shield className="w-3 h-3" /> System Role</label>
               <select 
                 value={formData.role}
                 onChange={e => setFormData({...formData, role: e.target.value})}
@@ -216,7 +217,7 @@ const AddUserModal = ({ isOpen, onClose }: { isOpen: boolean, onClose: () => voi
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">4-Digit Login PIN</label>
+              <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1"><KeyRound className="w-3 h-3" /> 4-Digit Login PIN</label>
               <input 
                 required
                 type="text" 

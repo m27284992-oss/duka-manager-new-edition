@@ -1,5 +1,8 @@
 import React, { useState, useRef, useEffect, FC } from 'react';
 import { useApp, Product, UserProfile, PaymentMethod, BusinessProfile } from '../context/AppContext';
+import { ProductDetailModal } from './ProductDetailModal';
+import { DataImporter } from './DataImporter';
+import { ImageCaptureAndCrop } from './ImageCaptureAndCrop';
 import { 
   Search, 
   Filter, 
@@ -49,7 +52,16 @@ import {
   Download,
   Send,
   LogIn,
-  Minus
+  Minus,
+  LayoutGrid,
+  List,
+  Tag,
+  Barcode,
+  MapPin,
+  Image as ImageIcon,
+  Scissors,
+  Utensils,
+  Database
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -164,6 +176,7 @@ export const InventorySection = () => {
   const { products, addProduct, updateProduct, deleteProduct, profile, addCategory, deleteCategory, categories, currentShopId, isAdmin } = useApp();
   
   const shopProducts = products.filter(p => p.shopId === currentShopId);
+  const [selectedProductForDetails, setSelectedProductForDetails] = useState<Product | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
@@ -172,6 +185,7 @@ export const InventorySection = () => {
   const [isBarcodeReaderOpen, setIsBarcodeReaderOpen] = useState(false);
   const [isAddMenuOpen, setIsAddMenuOpen] = useState(false);
   const [showExtraFields, setShowExtraFields] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -183,7 +197,23 @@ export const InventorySection = () => {
     }
   };
 
-  // New product state
+  // New product state and view mode configurations
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      return (localStorage.getItem('dduka_inventory_view_mode') as 'grid' | 'list') || 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('dduka_inventory_view_mode', viewMode);
+    } catch (e) {
+      console.warn(e);
+    }
+  }, [viewMode]);
+
   const [newProduct, setNewProduct] = useState({
     name: '',
     sku: '',
@@ -198,7 +228,8 @@ export const InventorySection = () => {
     supplier: '',
     color: '',
     size: '',
-    expiryDate: ''
+    expiryDate: '',
+    image: ''
   });
 
   const handleAddCategory = () => {
@@ -241,7 +272,8 @@ export const InventorySection = () => {
       supplier: '',
       color: '',
       size: '',
-      expiryDate: ''
+      expiryDate: '',
+      image: ''
     });
     setIsAddProductModalOpen(false);
     setShowExtraFields(false);
@@ -324,6 +356,12 @@ export const InventorySection = () => {
             <span className="hidden sm:inline">Manage Categories</span>
           </button>
           <button 
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden md:flex bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 border border-emerald-550/15 px-5 py-2.5 rounded-md text-sm font-bold items-center gap-2 hover:bg-emerald-100/30 dark:hover:bg-emerald-950/40 transition-all active:scale-95 uppercase tracking-widest"
+          >
+            <Database className="w-4 h-4" /> Bulk Import
+          </button>
+          <button 
             onClick={() => setIsAddProductModalOpen(true)}
             className="hidden md:flex bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white px-5 py-2.5 rounded-md text-sm font-bold items-center gap-2 hover:bg-slate-800 transition-all active:scale-95 uppercase tracking-widest"
           >
@@ -341,7 +379,7 @@ export const InventorySection = () => {
 
             <AnimatePresence>
               {isAddMenuOpen && (
-                <div key="add-menu-container">
+                <motion.div key="add-menu-container">
                   <motion.div 
                     key="add-menu-overlay"
                     initial={{ opacity: 0 }}
@@ -372,13 +410,23 @@ export const InventorySection = () => {
                         setIsAddProductModalOpen(true);
                         setIsAddMenuOpen(false);
                       }}
-                      className="w-full px-4 py-3 text-left text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-3 transition-colors"
+                      className="w-full px-4 py-3 text-left text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-3 transition-colors border-b border-slate-100 dark:border-slate-800"
                     >
                       <Plus className="w-4 h-4 text-emerald-600" />
                       Add Product
                     </button>
+                    <button 
+                      onClick={() => {
+                        setIsImportModalOpen(true);
+                        setIsAddMenuOpen(false);
+                      }}
+                      className="w-full px-4 py-3 text-left text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-3 transition-colors"
+                    >
+                      <Database className="w-4 h-4 text-emerald-600" />
+                      Bulk Import
+                    </button>
                   </motion.div>
-                </div>
+                </motion.div>
               )}
             </AnimatePresence>
           </div>
@@ -526,18 +574,25 @@ export const InventorySection = () => {
                   </div>
                 )}
                 <div className="col-span-2">
-                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Product Name</label>
+                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">📦 Product Name / Item Label</label>
                   <input 
                     autoFocus
                     type="text" 
-                    placeholder="e.g. Premium Cold Brew"
+                    placeholder="e.g. Soda 🥤, Milk 🥛, Soap 🧼, Beans 🌾"
                     value={newProduct.name}
                     onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
                     className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white"
                   />
                 </div>
+                <div className="col-span-2 pb-2">
+                  <ImageCaptureAndCrop 
+                    value={newProduct.image} 
+                    onChange={(imgDataUrl) => setNewProduct({ ...newProduct, image: imgDataUrl })} 
+                    label="Product Picture / Photo"
+                  />
+                </div>
                 <div className="col-span-2 md:col-span-1">
-                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Category</label>
+                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">📁 Section / Category</label>
                   <select 
                     value={newProduct.category}
                     onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value })}
@@ -549,10 +604,10 @@ export const InventorySection = () => {
                   </select>
                 </div>
                 <div className="col-span-2 md:col-span-1">
-                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Unit Type</label>
+                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">⚖️ Size Unit (e.g., kg, bottle, bag)</label>
                   <input 
                     type="text" 
-                    placeholder="e.g. kg, pcs, box"
+                    placeholder="e.g. kg, Pcs, Box, Liter 🧪"
                     value={newProduct.unit}
                     onChange={(e) => setNewProduct({ ...newProduct, unit: e.target.value })}
                     className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white"
@@ -560,10 +615,10 @@ export const InventorySection = () => {
                 </div>
                 
                 <div className="hidden md:block col-span-2 md:col-span-1">
-                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Shelf Location</label>
+                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">📍 Shelf Position / Location</label>
                    <input 
                      type="text" 
-                     placeholder="e.g. A-12, Ground Flr"
+                     placeholder="e.g. Shelf A-5, Floor Row"
                      value={newProduct.shelfLocation}
                      onChange={(e) => setNewProduct({ ...newProduct, shelfLocation: e.target.value })}
                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white"
@@ -571,16 +626,16 @@ export const InventorySection = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Quantity</label>
+                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">🔢 Stock Count / Quantity</label>
                   <input 
                     type="number" 
                     value={newProduct.quantity || ''}
                     onChange={(e) => setNewProduct({ ...newProduct, quantity: e.target.value === '' ? 0 : Number(e.target.value) })}
-                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white"
+                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Cost Price (Shs)</label>
+                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">📥 Buying Cost (Shs) 💰</label>
                   <input 
                     type="number" 
                     inputMode="decimal"
@@ -588,11 +643,11 @@ export const InventorySection = () => {
                     placeholder="0"
                     value={newProduct.costPrice || ''}
                     onChange={(e) => setNewProduct({ ...newProduct, costPrice: e.target.value === '' ? 0 : Number(e.target.value) })}
-                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white"
+                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white font-bold"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Selling Price (Shs)</label>
+                  <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">📤 Customer Selling Price (Shs) 💵</label>
                   <input 
                     type="number" 
                     inputMode="decimal"
@@ -600,23 +655,23 @@ export const InventorySection = () => {
                     placeholder="0"
                     value={newProduct.price || ''}
                     onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value === '' ? 0 : Number(e.target.value) })}
-                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white"
+                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white font-bold text-teal-600 dark:text-emerald-400"
                   />
                 </div>
                 <div>
-                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Critical Stock Level</label>
+                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">⚠️ Low Warning Alert Level</label>
                    <input 
                      type="number" 
                      inputMode="numeric"
                      placeholder="5"
                      value={newProduct.minStockLevel || ''}
                      onChange={(e) => setNewProduct({ ...newProduct, minStockLevel: e.target.value === '' ? 0 : Number(e.target.value) })}
-                     className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white"
+                     className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all dark:text-white font-bold"
                    />
                 </div>
                 
                 <div className="hidden md:block col-span-2">
-                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Expiry Date</label>
+                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">📅 Expiry Date (Good Until)</label>
                    <input 
                      type="date" 
                      value={newProduct.expiryDate}
@@ -626,7 +681,7 @@ export const InventorySection = () => {
                 </div>
 
                 <div className="col-span-2">
-                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5">Supplier / Manufacturer</label>
+                   <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-1.5 flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-800/50 rounded">🏭 Company Maker / Supplier</label>
                    <div className="flex gap-2">
                      <input 
                        type="text" 
@@ -736,23 +791,78 @@ export const InventorySection = () => {
             </motion.div>
           </div>
         )}
+
+        {isImportModalOpen && (
+          <DataImporter 
+            isOpen={isImportModalOpen} 
+            onClose={() => setIsImportModalOpen(false)} 
+          />
+        )}
       </AnimatePresence>
 
       <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden transition-colors">
         <div className="p-4 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Inventory Catalog</p>
+          <div className="flex items-center gap-3.5">
+            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Inventory Catalog</p>
+            
+            {/* Google Drive styled details vs large thumbnail view toggle switcher */}
+            <div className="flex items-center bg-slate-200/50 dark:bg-slate-900 border border-slate-200 dark:border-slate-750 p-0.5 rounded-lg select-none">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`p-1.5 rounded-md transition-all ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-emerald-450 shadow-sm'
+                    : 'text-slate-450 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                }`}
+                title="Large thumbnail view"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`p-1.5 rounded-md transition-all ${
+                  viewMode === 'list'
+                    ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-emerald-450 shadow-sm'
+                    : 'text-slate-450 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'
+                }`}
+                title="Details/List view"
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
           <div className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             <span className="text-[10px] font-bold text-slate-500 uppercase">{filteredProducts.length} Items Listed</span>
           </div>
         </div>
 
-        <div className="p-6">
-          <div className="grid grid-cols-1 gap-4 max-w-4xl">
-            {filteredProducts.map((product: Product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
+        <div>
+          {viewMode === 'grid' ? (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+              {filteredProducts.map((product: Product) => (
+                <ProductCard 
+                  key={product.id} 
+                  product={product} 
+                  viewMode="grid"
+                  onViewDetails={() => setSelectedProductForDetails(product)} 
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredProducts.map((product: Product) => (
+                <ProductCard 
+                  key={product.id} 
+                  product={product} 
+                  viewMode="list"
+                  onViewDetails={() => setSelectedProductForDetails(product)} 
+                />
+              ))}
+            </div>
+          )}
           
           {filteredProducts.length === 0 && (
             <div className="py-24 text-center">
@@ -762,14 +872,19 @@ export const InventorySection = () => {
           )}
         </div>
       </div>
+
+      <ProductDetailModal 
+        isOpen={!!selectedProductForDetails} 
+        onClose={() => setSelectedProductForDetails(null)} 
+        product={selectedProductForDetails} 
+      />
     </div>
   );
 };
 
 // --- PRODUCT CARD COMPONENT ---
-const ProductCard = ({ product }: { product: Product; key?: any }) => {
+const ProductCard = ({ product, onViewDetails, viewMode }: { product: Product; onViewDetails: () => void; viewMode: 'grid' | 'list'; key?: any }) => {
   const { deleteProduct, updateProduct, isAdmin, securitySettings } = useApp();
-  const [isExpanded, setIsExpanded] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editedProduct, setEditedProduct] = useState<Product>(product);
@@ -778,6 +893,10 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
   const [adminAuthAction, setAdminAuthAction] = useState<'edit' | 'delete' | null>(null);
   const [adminPasswordInput, setAdminPasswordInput] = useState('');
   const [adminAuthError, setAdminAuthError] = useState(false);
+
+  useEffect(() => {
+    setEditedProduct(product);
+  }, [product]);
 
   const isLow = product.quantity <= product.minStockLevel;
   const isOut = product.quantity === 0;
@@ -830,130 +949,19 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
   };
 
   return (
-    <motion.div 
-      layout
-      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden hover:border-teal-500 dark:hover:border-emerald-500 transition-all group shadow-sm flex flex-col"
-    >
-      <div className="flex items-center gap-4 px-4 h-[64px] py-3">
-        {/* Compact Indicator */}
-        <div className={`w-1.5 h-10 rounded-full shrink-0 ${
-          isOut ? 'bg-rose-500' : 
-          expiryStatus === 'expired' ? 'bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.4)]' :
-          expiryStatus === 'urgent' ? 'bg-amber-500' :
-          isLow ? 'bg-amber-400' : 
-          'bg-emerald-500'
-        }`} />
-        
-        {/* Name and SKU */}
-        <div className="flex-1 min-w-0">
-          {isEditing ? (
-            <div className="space-y-2">
-              <input 
-                type="text"
-                value={editedProduct.name || ''}
-                onChange={(e) => setEditedProduct({ ...editedProduct, name: e.target.value })}
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded px-2 py-0.5 text-sm font-bold focus:ring-1 focus:ring-teal-500 outline-none"
-              />
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black text-slate-400">SHS</span>
-                <input 
-                  type="number"
-                  value={editedProduct.price ?? ''}
-                  onChange={(e) => setEditedProduct({ ...editedProduct, price: e.target.value === '' ? 0 : Number(e.target.value) })}
-                  className="w-24 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded px-2 py-0.5 text-xs font-black focus:ring-1 focus:ring-teal-500 outline-none"
-                />
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="flex items-center gap-2 mb-0.5">
-                <h4 className="font-bold text-slate-900 dark:text-white text-sm truncate leading-tight uppercase tracking-tight">{product.name}</h4>
-                {expiryStatus === 'expired' && <span className="bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-400 text-[8px] font-black px-1.5 py-0.5 rounded uppercase tracking-tighter shrink-0">Expired</span>}
-                {expiryStatus === 'urgent' && <span className="bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 text-[8px] font-black px-1.5 py-0.5 rounded uppercase tracking-tighter shrink-0">Expiring Soon</span>}
-              </div>
-              <div className="flex items-center gap-2">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{product.category}</p>
-                <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
-                <p className="text-xs font-black text-teal-600 dark:text-emerald-500 tracking-tight">
-                  SHS {product.price.toLocaleString()}
-                </p>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Quantity */}
-        <div className="hidden sm:flex flex-col items-end min-w-[70px]">
-          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-0.5 leading-none">Quantity</p>
-          {isEditing ? (
-            <input 
-              type="number"
-              value={editedProduct.quantity ?? ''}
-              onChange={(e) => setEditedProduct({ ...editedProduct, quantity: e.target.value === '' ? 0 : Number(e.target.value) })}
-              className="w-20 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded px-2 py-0.5 text-sm font-black text-right focus:ring-1 focus:ring-teal-500 outline-none"
-            />
-          ) : (
-            <p className={`text-sm font-black ${isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-900 dark:text-white'}`}>
-              {product.quantity.toLocaleString()}
-            </p>
-          )}
-        </div>
-
-        {/* Actions */}
-        <div className="flex items-center gap-1 shrink-0 ml-auto">
-          {isEditing ? (
-            <>
-              <button 
-                onClick={handleCancel}
-                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
-                title="Cancel"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <button 
-                onClick={handleSave}
-                className="p-1.5 text-teal-600 hover:text-teal-700 dark:hover:text-emerald-400 transition-colors"
-                title="Save"
-              >
-                <Save className="w-4 h-4" />
-              </button>
-            </>
-          ) : (
-            <>
-              <button 
-                onClick={() => setIsEditing(true)}
-                className="p-1.5 text-slate-400 hover:text-teal-600 dark:hover:text-emerald-500 transition-colors"
-                title="Edit"
-              >
-                <Edit className="w-4 h-4" />
-              </button>
-              {isAdmin && (
-                <button 
-                  onClick={() => setIsDeleteDialogOpen(true)}
-                  className="p-1.5 text-slate-300 hover:text-rose-500 dark:text-slate-600 dark:hover:text-rose-400 transition-colors"
-                  title="Delete"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-              <button 
-                onClick={() => setIsExpanded(!isExpanded)}
-                className="p-1.5 text-slate-400 hover:text-teal-600 dark:hover:text-emerald-500 transition-colors"
-                title="Details"
-              >
-                <ChevronDown className={`w-4 h-4 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
+    <>
+      {/* Password and delete modals */}
       <AnimatePresence>
         {adminAuthAction && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
             <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
+              initial={{ scale: 0.95, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden p-6"
             >
@@ -986,16 +994,19 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
                 </div>
               </form>
             </motion.div>
-          </div>
+          </motion.div>
         )}
-      </AnimatePresence>
 
-      <AnimatePresence>
         {isDeleteDialogOpen && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
             <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
+              initial={{ scale: 0.95, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden"
             >
@@ -1026,205 +1037,168 @@ const ProductCard = ({ product }: { product: Product; key?: any }) => {
                 </button>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
+      </AnimatePresence>
 
-        {isExpanded && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden bg-slate-50/50 dark:bg-white/5 border-t border-slate-100 dark:border-slate-800"
-          >
-            <div className="p-4 space-y-4">
-              <div className="flex justify-between items-center bg-slate-100 dark:bg-slate-800/50 px-3 py-2 rounded-lg mb-2">
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Fast Actions / Details</span>
-                <div className="flex gap-2">
-                  {isEditing ? (
-                    <>
-                      <button 
-                        onClick={handleSave}
-                        className="p-1 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold flex items-center gap-1 transition-colors uppercase tracking-widest shadow-lg shadow-emerald-500/20"
-                      >
-                        <Save className="w-3 h-3" /> Save
-                      </button>
-                      <button 
-                        onClick={handleCancel}
-                        className="p-1 px-2.5 bg-slate-500 hover:bg-slate-600 text-white rounded text-[10px] font-bold flex items-center gap-1 transition-colors uppercase tracking-widest"
-                      >
-                        <RotateCcw className="w-3 h-3" /> Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button 
-                      onClick={() => setAdminAuthAction('edit')}
-                      className="p-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded transition-colors shadow-lg shadow-teal-500/20"
-                      title="Edit Product"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+      {viewMode === 'grid' ? (
+        /* TILES VIEW (CRISP BENTO CARD GRID AS PER SCREENSHOT 1) */
+        <motion.div 
+          layout
+          onClick={() => !isEditing && onViewDetails()}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden hover:border-teal-500 dark:hover:border-emerald-500 hover:shadow-md transition-all group flex flex-col relative ${!isEditing ? 'cursor-pointer' : ''}`}
+        >
+
+          {/* Image Container */}
+          <div className="w-full aspect-square bg-slate-50 dark:bg-slate-950/80 flex items-center justify-center relative overflow-hidden shrink-0 border-b border-slate-100 dark:border-slate-850">
+            {product.image ? (
+              <img 
+                src={product.image} 
+                alt={product.name} 
+                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="flex flex-col items-center gap-1.5 text-slate-300 dark:text-slate-700">
+                <ImageIcon className="w-10 h-10 stroke-[1.25]" />
+                <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 opacity-60">No image</span>
               </div>
+            )}
+          </div>
 
-              <div className="grid grid-cols-2 gap-x-8 gap-y-4">
-                <div className="space-y-1 sm:hidden">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Quantity</p>
-                  {isEditing ? (
+          {/* Metadata Area */}
+          <div className="p-3.5 flex-1 flex flex-col justify-between">
+            <div className="min-w-0">
+              {isEditing ? (
+                <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                  <input 
+                    type="text"
+                    value={editedProduct.name || ''}
+                    onChange={(e) => setEditedProduct({ ...editedProduct, name: e.target.value })}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-750 rounded px-2 py-1 text-xs font-bold outline-none"
+                    placeholder="Product Name"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input 
+                      type="number"
+                      value={editedProduct.price ?? ''}
+                      onChange={(e) => setEditedProduct({ ...editedProduct, price: e.target.value === '' ? 0 : Number(e.target.value) })}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-755 rounded px-2 py-1 text-xs font-black text-teal-600 outline-none"
+                      placeholder="Price"
+                    />
                     <input 
                       type="number"
                       value={editedProduct.quantity ?? ''}
                       onChange={(e) => setEditedProduct({ ...editedProduct, quantity: e.target.value === '' ? 0 : Number(e.target.value) })}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-755 rounded px-2 py-1 text-xs font-black outline-none"
+                      placeholder="Qty"
                     />
-                  ) : (
-                    <p className={`text-xs font-bold ${isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-900 dark:text-white'}`}>{product.quantity.toLocaleString()}</p>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Barcode</p>
-                  {isEditing ? (
-                    <input 
-                      type="text"
-                      value={editedProduct.barcode || ''}
-                      onChange={(e) => setEditedProduct({ ...editedProduct, barcode: e.target.value })}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500"
-                    />
-                  ) : (
-                    <p className="text-xs font-bold text-slate-600 dark:text-slate-300">{product.barcode || 'N/A'}</p>
-                  )}
-                </div>
-                <div className="space-y-1 text-right">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Cost Price</p>
-                  {isEditing ? (
-                    <input 
-                      type="number"
-                      value={editedProduct.costPrice ?? ''}
-                      onChange={(e) => setEditedProduct({ ...editedProduct, costPrice: e.target.value === '' ? 0 : Number(e.target.value) })}
-                      className="w-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500 text-right"
-                    />
-                  ) : (
-                    <p className="text-xs font-bold text-teal-600 dark:text-emerald-500">Shs {product.costPrice?.toLocaleString()}</p>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Margin</p>
-                  <p className="text-xs font-bold text-indigo-500">
-                    {isEditing ? (
-                      editedProduct.price > 0 ? Math.round(((editedProduct.price - (editedProduct.costPrice || 0)) / editedProduct.price) * 100) : 0
-                    ) : (
-                      product.price > 0 ? Math.round(((product.price - (product.costPrice || 0)) / product.price) * 100) : 0
-                    )}%
-                  </p>
-                </div>
-                <div className="space-y-1 text-right">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Location</p>
-                  {isEditing ? (
-                    <input 
-                      type="text"
-                      value={editedProduct.shelfLocation || ''}
-                      onChange={(e) => setEditedProduct({ ...editedProduct, shelfLocation: e.target.value })}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500 text-right"
-                    />
-                  ) : (
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">{product.shelfLocation || 'Not Assigned'}</p>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Unit</p>
-                  {isEditing ? (
-                    <input 
-                      type="text"
-                      value={editedProduct.unit || ''}
-                      onChange={(e) => setEditedProduct({ ...editedProduct, unit: e.target.value })}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500 uppercase"
-                    />
-                  ) : (
-                    <p className="text-xs font-bold text-slate-900 dark:text-white uppercase">{product.unit || 'pcs'}</p>
-                  )}
-                </div>
-                <div className="space-y-1 text-right">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Expiry Date</p>
-                  {isEditing ? (
-                    <input 
-                      type="date"
-                      value={editedProduct.expiryDate || ''}
-                      onChange={(e) => setEditedProduct({ ...editedProduct, expiryDate: e.target.value })}
-                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500 transition-all dark:text-white"
-                    />
-                  ) : (
-                    <p className={`text-xs font-bold ${product.expiryDate && new Date(product.expiryDate).getTime() < new Date().getTime() + (30 * 24 * 60 * 60 * 1000) ? 'text-amber-500' : 'text-slate-900 dark:text-white'}`}>
-                      {product.expiryDate || 'N/A'}
-                    </p>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Attributes</p>
-                  {isEditing ? (
-                    <div className="flex gap-2">
-                      <input 
-                        type="text"
-                        placeholder="Color"
-                        value={editedProduct.color || ''}
-                        onChange={(e) => setEditedProduct({ ...editedProduct, color: e.target.value })}
-                        className="w-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-[10px] font-bold outline-none focus:ring-1 focus:ring-teal-500"
-                      />
-                      <input 
-                        type="text"
-                        placeholder="Size"
-                        value={editedProduct.size || ''}
-                        onChange={(e) => setEditedProduct({ ...editedProduct, size: e.target.value })}
-                        className="w-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-[10px] font-bold outline-none focus:ring-1 focus:ring-teal-500"
-                      />
-                    </div>
-                  ) : (
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">
-                      {product.color}{product.size ? ` • ${product.size}` : ''}
-                    </p>
-                  )}
-                </div>
-              </div>
-              
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                <div className="flex justify-between text-[9px] font-bold uppercase tracking-widest text-slate-400">
-                  <span>Critical Threshold: {isEditing ? editedProduct.minStockLevel : product.minStockLevel}</span>
-                  <span>{Math.min(Math.round((product.quantity / (product.minStockLevel * 4 || 1)) * 100), 100)}% Capacity</span>
-                </div>
-                {isEditing ? (
-                   <input 
-                    type="number"
-                    value={editedProduct.minStockLevel ?? ''}
-                    onChange={(e) => setEditedProduct({ ...editedProduct, minStockLevel: e.target.value === '' ? 0 : Number(e.target.value) })}
-                    className="w-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs font-bold outline-none focus:ring-1 focus:ring-teal-500"
-                  />
-                ) : (
-                  <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-1 overflow-hidden">
-                    <div 
-                      className={`h-full transition-all duration-500 ${isOut ? 'bg-rose-500' : isLow ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                      style={{ width: `${Math.min((product.quantity / (product.minStockLevel * 4 || 1)) * 100, 100)}%` }}
-                    ></div>
                   </div>
-                )}
-              </div>
-              
-              <div className="pt-2">
-                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Supplier</p>
-                {isEditing ? (
-                  <input 
-                    type="text"
-                    value={editedProduct.supplier || ''}
-                    onChange={(e) => setEditedProduct({ ...editedProduct, supplier: e.target.value })}
-                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-teal-500"
+                  <div className="flex gap-2 justify-end pt-1 bg-transparent">
+                    <button onClick={handleSave} className="px-2 py-1 bg-emerald-600 text-white rounded text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-sm"><Save className="w-3 h-3" /> Save</button>
+                    <button onClick={handleCancel} className="px-2 py-1 bg-slate-500 text-white rounded text-[10px] font-black uppercase tracking-wider flex items-center gap-1"><RotateCcw className="w-3 h-3" /> Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <div>
+                    <h4 className="font-bold text-slate-850 dark:text-slate-100 text-sm leading-tight uppercase tracking-tight" title={product.name}>
+                      {product.name}
+                    </h4>
+                    <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-1 block">
+                      {product.category} {product.shelfLocation ? `| Loc: ${product.shelfLocation}` : ''}
+                    </span>
+                  </div>
+                  
+                  <div className="flex flex-col items-start gap-1 mt-1 border-t border-slate-100 dark:border-slate-800/80 pt-2.5">
+                    <div className="flex items-center gap-1 text-xs font-black">
+                      <Package className="w-3.5 h-3.5 text-slate-400" />
+                      <span className={product.quantity === 0 ? 'text-rose-600' : product.quantity <= product.minStockLevel ? 'text-amber-600' : 'text-slate-950 dark:text-white'}>
+                        {product.quantity.toLocaleString()} {product.unit || 'Units'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 text-xs font-bold text-slate-600 dark:text-slate-300">
+                      <Tag className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{product.price.toLocaleString()} UGX</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </motion.div>
+      ) : (
+        /* LIST ROW VIEW (COMPACT DETAIL ROWS WITH PICTURE THUMBNAILS AS PER SCREENSHOT 2) */
+        <motion.div 
+          layout
+          onClick={onViewDetails}
+          className="bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-850 transition-all flex flex-col cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-850/35"
+        >
+          <div 
+            className="flex items-center gap-3.5 sm:gap-4 py-3 pb-3 px-3 select-none justify-between"
+          >
+            <div className="flex items-center gap-3.5 sm:gap-4 flex-1 min-w-0">
+              {/* Thumbnail Circle */}
+              <div className="w-14 h-14 rounded-xl bg-slate-100 dark:bg-slate-950/80 border border-slate-200/50 dark:border-slate-800/80 flex items-center justify-center overflow-hidden shrink-0 relative shadow-sm">
+                {product.image ? (
+                  <img 
+                    src={product.image} 
+                    alt={product.name} 
+                    className="w-full h-full object-cover" 
+                    referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <p className="text-xs font-medium text-slate-600 dark:text-slate-400 italic">{product.supplier}</p>
+                  <ImageIcon className="w-6 h-6 text-slate-300 dark:text-slate-700 stroke-[1.25]" />
                 )}
+              </div>
+
+              {/* Main Title info column */}
+              <div className="min-w-0 flex-1">
+                <h4 className="font-bold text-slate-850 dark:text-slate-100 text-[15px] sm:text-[16px] leading-snug tracking-tight truncate mb-1" title={product.name}>
+                  {product.name}
+                </h4>
+                
+                <div className="flex items-center gap-4 mb-2 mt-0.5">
+                  <p className="flex items-center gap-1 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">
+                    <Tag className="w-3.5 h-3.5 text-slate-400 shrink-0 stroke-[1.5]" />
+                    {product.price.toLocaleString()}
+                  </p>
+                  <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm text-slate-500 dark:text-slate-450">
+                    <Package className="w-3.5 h-3.5 text-slate-400 shrink-0 stroke-[1.5]" />
+                    <span className={isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-700 dark:text-slate-300'}>
+                      {product.quantity.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+                
+                {/* Details under the product name */}
+                <div className="flex flex-col gap-1 text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                  {product.barcode && (
+                    <div className="flex items-center gap-1">
+                      <Barcode className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0 stroke-[1.5]" />
+                      <span className="truncate max-w-[130px] sm:max-w-none font-normal lowercase">{product.barcode}</span>
+                    </div>
+                  )}
+                  {product.shelfLocation && (
+                    <div className="flex items-center gap-1 text-slate-400 dark:text-slate-500">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0 stroke-[1.5]" />
+                      <span className="truncate lowercase">{product.shelfLocation}</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
+
+            {/* Right side stats/controls in a single row matching image */}
+            <div className="flex items-center gap-4 sm:gap-6 shrink-0 text-right pr-1">
+              {/* Chevron Arrow */}
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-600 shrink-0 stroke-[1.5]" />
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </>
   );
 };
 
@@ -1413,105 +1387,294 @@ const BarcodeScanner = ({ onScan, onClose }: { onScan: (decodedText: string) => 
 };
 
 // --- SALE PRODUCT CARD COMPONENT ---
-const SaleProductCard = ({ product, onSelect }: { product: Product; onSelect: (p: Product, qty: number) => void; key?: any }) => {
+const SaleProductCard = ({ 
+  product, 
+  onSelect,
+  viewMode = 'list'
+}: { 
+  product: Product; 
+  onSelect: (p: Product, qty: number) => void; 
+  viewMode?: 'grid' | 'list';
+  key?: any;
+}) => {
   const isLow = product.quantity <= product.minStockLevel;
   const isOut = product.quantity === 0;
   const [quantityToAdd, setQuantityToAdd] = useState(1);
   const [isExpanded, setIsExpanded] = useState(false);
 
+  // Auto clean isExpanded when out of stock
+  useEffect(() => {
+    if (isOut) {
+      setIsExpanded(false);
+    }
+  }, [isOut]);
+
+  if (viewMode === 'list') {
+    return (
+      <motion.div 
+        layout
+        onClick={() => {
+          if (!isOut && !isExpanded) setIsExpanded(true);
+        }}
+        className={`bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-850 transition-all flex flex-col cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-850/35 select-none ${
+          isOut ? 'opacity-55' : isExpanded ? 'bg-teal-50/10 dark:bg-emerald-500/5' : ''
+        }`}
+      >
+        <div 
+          className="flex items-center gap-3.5 sm:gap-4 py-3 pb-3 px-3 select-none justify-between"
+        >
+          <div className="flex items-center gap-3.5 sm:gap-4 flex-1 min-w-0">
+            {/* Thumbnail Circle */}
+            <div className="w-14 h-14 rounded-xl bg-slate-100 dark:bg-slate-955/80 border border-slate-200/50 dark:border-slate-800/80 flex items-center justify-center overflow-hidden shrink-0 relative shadow-sm">
+              {product.image ? (
+                <img 
+                  src={product.image} 
+                  alt={product.name} 
+                  className="w-full h-full object-cover" 
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <ImageIcon className="w-6 h-6 text-slate-300 dark:text-slate-700 stroke-[1.25]" />
+              )}
+            </div>
+
+            {/* Main Title info column */}
+            <div className="min-w-0 flex-1">
+              <h4 className="font-bold text-slate-855 dark:text-slate-100 text-[15px] sm:text-[16px] leading-snug tracking-tight truncate mb-1" title={product.name}>
+                {product.name}
+              </h4>
+              
+              <div className="flex items-center gap-4 mb-2 mt-0.5">
+                <p className="flex items-center gap-1 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">
+                  <Tag className="w-3.5 h-3.5 text-slate-400 shrink-0 stroke-[1.5]" />
+                  {product.price.toLocaleString()}
+                </p>
+                <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm text-slate-500 dark:text-slate-455">
+                  <Package className="w-3.5 h-3.5 text-slate-400 shrink-0 stroke-[1.5]" />
+                  <span className={isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-700 dark:text-slate-300'}>
+                    {product.quantity.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+
+              {/* Details under the product name */}
+              <div className="flex flex-col gap-1 text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                {product.barcode && (
+                  <div className="flex items-center gap-1">
+                    <Barcode className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0 stroke-[1.5]" />
+                    <span className="truncate max-w-[130px] sm:max-w-none font-normal lowercase">{product.barcode}</span>
+                  </div>
+                )}
+                {product.shelfLocation && (
+                  <div className="flex items-center gap-1 text-slate-400 dark:text-slate-500">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0 stroke-[1.5]" />
+                    <span className="truncate lowercase">{product.shelfLocation}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right side stats/controls in a single row matching stock tab */}
+          <div className="flex items-center gap-4 sm:gap-6 shrink-0 text-right pr-1">
+            {/* Action button / quantity selector */}
+            <div onClick={(e) => e.stopPropagation()}>
+              {!isOut ? (
+                isExpanded ? (
+                  <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-850 p-1 rounded-xl border border-slate-205 dark:border-slate-755">
+                    <button 
+                      onClick={() => setQuantityToAdd(Math.max(1, quantityToAdd - 1))}
+                      className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-white dark:bg-slate-900 text-slate-655 dark:text-slate-300 shadow-sm border border-slate-200 dark:border-slate-700 hover:text-teal-655 hover:border-teal-200 transition-all shrink-0 active:scale-95"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input 
+                      type="number"
+                      value={quantityToAdd || ''}
+                      min={1}
+                      max={product.quantity}
+                      onChange={(e) => {
+                         let val = parseInt(e.target.value);
+                         if (isNaN(val)) setQuantityToAdd(val as unknown as number);
+                         else {
+                           if (val > product.quantity) val = product.quantity;
+                           if (val < 1) val = 1;
+                           setQuantityToAdd(val);
+                         }
+                      }}
+                      className="w-8 sm:w-10 text-center bg-transparent text-sm sm:text-base font-black text-slate-900 dark:text-white outline-none"
+                    />
+                    <button 
+                      onClick={() => setQuantityToAdd(Math.min(product.quantity, quantityToAdd + 1))}
+                      className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-white dark:bg-slate-900 text-slate-655 dark:text-slate-300 shadow-sm border border-slate-200 dark:border-slate-700 hover:text-teal-655 hover:border-teal-200 transition-all shrink-0 active:scale-95"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="w-px h-5 sm:h-6 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
+                    <button
+                      onClick={() => { 
+                        onSelect(product, quantityToAdd || 1); 
+                        setQuantityToAdd(1); 
+                        setIsExpanded(false);
+                      }}
+                      className="w-7 h-7 sm:w-8 sm:h-8 bg-teal-500 dark:bg-emerald-500 text-white rounded-lg flex items-center justify-center shadow-md shadow-teal-500/20 hover:bg-teal-605 dark:hover:bg-emerald-600 transition-all shrink-0 active:scale-95"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </button>
+                    <button 
+                      onClick={() => setIsExpanded(false)}
+                      className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:bg-slate-200"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setIsExpanded(true)}
+                    className="w-8 h-8 sm:w-10 sm:h-10 bg-teal-50 dark:bg-emerald-500/10 text-teal-600 dark:text-emerald-430 rounded-full flex items-center justify-center hover:bg-teal-505 hover:text-white dark:hover:bg-emerald-505 dark:hover:text-white transition-all shadow-sm shrink-0 active:scale-95 border border-teal-100 dark:border-emerald-900/30"
+                  >
+                    <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-2" />
+                  </button>
+                )
+              ) : (
+                <span className="text-[10px] sm:text-xs font-bold text-rose-500 uppercase px-3 py-1 bg-rose-50 dark:bg-rose-500/10 rounded-lg whitespace-nowrap">Out of Stock</span>
+              )}
+            </div>
+          </div>
+        </div>
+      </motion.div>
+    );
+  }
+
+  // --- GRID VIEW MODE ---
   return (
     <motion.div 
       layout
       onClick={() => {
         if (!isOut && !isExpanded) setIsExpanded(true);
       }}
-      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-all group shadow-sm flex flex-col ${isOut ? 'opacity-50' : isExpanded ? 'border-teal-500 dark:border-emerald-500 shadow-md ring-1 ring-teal-500/20' : 'cursor-pointer hover:border-teal-500/50 dark:hover:border-emerald-500/50 hover:shadow-md'}`}
+      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden hover:border-teal-500 dark:hover:border-emerald-505 hover:shadow-md transition-all group flex flex-col relative select-none ${
+        isOut ? 'opacity-55' : isExpanded ? 'border-teal-500 dark:border-emerald-505 shadow-md ring-1 ring-teal-500/20' : 'cursor-pointer'
+      }`}
     >
-      <div className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4">
-        <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-lg flex items-center justify-center shrink-0 bg-slate-50 dark:bg-slate-800 border ${isOut ? 'border-rose-100 dark:border-rose-900/50 text-rose-500' : isLow ? 'border-amber-100 dark:border-amber-900/50 text-amber-500' : 'border-teal-100 dark:border-emerald-900/50 text-teal-600 dark:text-emerald-500'}`}>
-          <Package className="w-5 h-5 sm:w-6 sm:h-6 stroke-[1.5]" />
-        </div>
-        
-        <div className="flex-1 min-w-0 flex flex-col justify-center">
-          <h4 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base truncate leading-tight mb-1">{product.name}</h4>
-          <div className="flex items-center gap-2">
-            <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">{product.category}</p>
-            <p className="text-xs sm:text-sm font-black text-teal-600 dark:text-emerald-500 tracking-tight">
-              SHS {product.price.toLocaleString()}
-            </p>
+      {/* Image Container matching ProductCard exactly */}
+      <div className="w-full aspect-square bg-slate-50 dark:bg-slate-955/80 flex items-center justify-center relative overflow-hidden shrink-0 border-b border-slate-100 dark:border-slate-850">
+        {product.image ? (
+          <img 
+            src={product.image} 
+            alt={product.name} 
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <div className="flex flex-col items-center gap-1.5 text-slate-300 dark:text-slate-700">
+            <Package className="w-10 h-10 stroke-[1.25]" />
+            <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 opacity-60">No image</span>
           </div>
+        )}
+      </div>
+
+      {/* Metadata Area */}
+      <div className="p-3.5 flex-grow flex flex-col justify-between">
+        <div className="min-w-0">
+          <h4 className="font-bold text-slate-850 dark:text-slate-100 text-sm leading-tight truncate uppercase tracking-tight" title={product.name}>
+            {product.name}
+          </h4>
+          <span className="text-[9px] font-bold text-slate-450 uppercase tracking-widest mt-1 block">
+            {product.category} {product.shelfLocation ? `| Loc: ${product.shelfLocation}` : ''}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 ml-auto">
-           {!isExpanded && (
-             <div className="flex flex-col items-end mr-1 sm:mr-2">
-               <p className="text-[8px] sm:text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Stock</p>
-               <p className={`text-xs sm:text-sm font-black leading-none ${isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-900 dark:text-white'}`}>
-                 {product.quantity.toLocaleString()}
-               </p>
-             </div>
-           )}
-
-           {!isOut ? (
-             isExpanded ? (
-               <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
-                 <button 
-                   onClick={(e) => { e.stopPropagation(); setQuantityToAdd(Math.max(1, quantityToAdd - 1)); }}
-                   className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-sm border border-slate-200 dark:border-slate-700 hover:text-teal-600 hover:border-teal-200 transition-colors shrink-0 active:scale-95"
-                 >
-                   <Minus className="w-3.5 h-3.5" />
-                 </button>
-                 <input 
-                   type="number"
-                   value={quantityToAdd || ''}
-                   min={1}
-                   max={product.quantity}
-                   onClick={(e) => e.stopPropagation()}
-                   onChange={(e) => {
-                      let val = parseInt(e.target.value);
-                      if (isNaN(val)) setQuantityToAdd(val as unknown as number);
-                      else {
-                        if (val > product.quantity) val = product.quantity;
-                        if (val < 1) val = 1;
-                        setQuantityToAdd(val);
-                      }
-                   }}
-                   className="w-8 sm:w-10 text-center bg-transparent text-sm sm:text-base font-black text-slate-900 dark:text-white outline-none"
-                 />
-                 <button 
-                   onClick={(e) => { e.stopPropagation(); setQuantityToAdd(Math.min(product.quantity, quantityToAdd + 1)); }}
-                   className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-sm border border-slate-200 dark:border-slate-700 hover:text-teal-600 hover:border-teal-200 transition-colors shrink-0 active:scale-95"
-                 >
-                   <Plus className="w-3.5 h-3.5" />
-                 </button>
-                 <div className="w-px h-5 sm:h-6 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
-                 <button
-                    onClick={(e) => { 
-                      e.stopPropagation(); 
-                      onSelect(product, quantityToAdd || 1); 
-                      setQuantityToAdd(1); 
-                      setIsExpanded(false);
-                    }}
-                    className="w-7 h-7 sm:w-8 sm:h-8 bg-teal-500 dark:bg-emerald-500 text-white rounded-lg flex items-center justify-center shadow-md shadow-teal-500/20 hover:bg-teal-600 dark:hover:bg-emerald-600 transition-all shrink-0 active:scale-95"
-                 >
-                    <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                 </button>
-               </div>
-             ) : (
-               <button
-                  onClick={(e) => { 
-                    e.stopPropagation(); 
-                    setIsExpanded(true); 
+        {/* Action Controls for Cart */}
+        {isExpanded ? (
+          <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800/80" onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-col gap-2">
+              <div className="flex justify-between items-center text-[9px] font-bold text-slate-400">
+                <span>PRICE: SHS {product.price.toLocaleString()}</span>
+                <span>STOCK: {product.quantity}</span>
+              </div>
+              
+              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 p-1 rounded-xl border border-slate-205 dark:border-slate-750 w-full justify-between">
+                <button 
+                  onClick={() => setQuantityToAdd(Math.max(1, quantityToAdd - 1))}
+                  className="w-7 h-7 flex items-center justify-center rounded-lg bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 shadow-sm border border-slate-200 dark:border-slate-700 shrink-0"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input 
+                  type="number"
+                  value={quantityToAdd || ''}
+                  min={1}
+                  max={product.quantity}
+                  onChange={(e) => {
+                     let val = parseInt(e.target.value);
+                     if (isNaN(val)) setQuantityToAdd(val as unknown as number);
+                     else {
+                       if (val > product.quantity) val = product.quantity;
+                       if (val < 1) val = 1;
+                       setQuantityToAdd(val);
+                     }
                   }}
-                  className="w-8 h-8 sm:w-10 sm:h-10 bg-teal-50 dark:bg-emerald-500/10 text-teal-600 dark:text-emerald-400 rounded-full flex items-center justify-center hover:bg-teal-500 hover:text-white dark:hover:bg-emerald-500 dark:hover:text-white transition-all shadow-sm shrink-0 group-hover:scale-105 active:scale-95 border border-teal-100 dark:border-emerald-900/30"
-               >
-                  <Plus className="w-4 h-4 sm:w-5 sm:h-5 stroke-2" />
-               </button>
-             )
-           ) : (
-             <span className="text-[10px] sm:text-xs font-bold text-rose-500 uppercase px-3 py-1 bg-rose-50 dark:bg-rose-500/10 rounded-lg whitespace-nowrap">Out of Stock</span>
-           )}
-        </div>
+                  className="w-8 text-center bg-transparent text-sm font-black text-slate-900 dark:text-white outline-none"
+                />
+                <button 
+                  onClick={() => setQuantityToAdd(Math.min(product.quantity, quantityToAdd + 1))}
+                  className="w-7 h-7 flex items-center justify-center rounded-lg bg-white dark:bg-slate-900 text-slate-655 dark:text-slate-300 shadow-sm border border-slate-200 dark:border-slate-700 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="flex gap-1.5">
+                <button
+                  onClick={() => {
+                    onSelect(product, quantityToAdd || 1);
+                    setQuantityToAdd(1);
+                    setIsExpanded(false);
+                  }}
+                  className="flex-grow py-1.5 bg-teal-500 dark:bg-emerald-500 text-white rounded-lg flex items-center justify-center text-[10px] font-black uppercase tracking-wider gap-1.5 shadow"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5" /> Add
+                </button>
+                <button
+                  onClick={() => setIsExpanded(false)}
+                  className="px-2 py-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-205 dark:border-slate-700 rounded-lg text-slate-500 text-[10px] font-black uppercase tracking-wider"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-start text-xs font-bold gap-1.5 border-t border-slate-100 dark:border-slate-800/80 pt-2.5 mt-2.5 w-full">
+            <div className="flex justify-between items-center w-full">
+              <div className="flex flex-col items-start gap-0.5">
+                <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300">
+                  <Tag className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="truncate">SHS {product.price.toLocaleString()}</span>
+                </div>
+
+                <div className="flex items-center gap-1 font-black">
+                  <Package className="w-3.5 h-3.5 text-slate-400" />
+                  <span className={product.quantity === 0 ? 'text-rose-600' : product.quantity <= product.minStockLevel ? 'text-amber-600' : 'text-slate-950 dark:text-white'}>
+                    {product.quantity.toLocaleString()} {product.unit || 'pcs'}
+                  </span>
+                </div>
+              </div>
+
+              {!isOut ? (
+                <button
+                  onClick={(e) => { e.stopPropagation(); setIsExpanded(true); }}
+                  className="w-8 h-8 bg-teal-55 bg-teal-50 dark:bg-emerald-500/10 text-teal-600 dark:text-emerald-430 rounded-full flex items-center justify-center hover:bg-teal-500 hover:text-white dark:hover:bg-emerald-500 dark:hover:text-white transition-all shadow-sm border border-teal-100 dark:border-emerald-900/30"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              ) : (
+                <span className="text-[8px] font-bold text-rose-500 bg-rose-55 bg-rose-50 dark:bg-rose-505/10 px-1.5 py-1 rounded">OUT</span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </motion.div>
   );
@@ -1531,6 +1694,22 @@ export const SalesSection = () => {
   const { sales, profile, products, addSale, currentShop, currentShopId, categories } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      return (localStorage.getItem('dduka_sales_view_mode') as 'grid' | 'list') || 'list';
+    } catch {
+      return 'list';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('dduka_sales_view_mode', viewMode);
+    } catch (e) {
+      console.warn(e);
+    }
+  }, [viewMode]);
 
   const shopProducts = products.filter(p => p.shopId === currentShopId);
   const shopSales = sales.filter(s => s.shopId === currentShopId);
@@ -1758,9 +1937,40 @@ export const SalesSection = () => {
         <div className="w-full space-y-8">
           <div className="bg-white dark:bg-[#0c1522] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden transition-colors">
             <div className="p-4 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                {searchTerm ? 'Catalog Search' : 'System Ready'}
-              </p>
+              <div className="flex items-center gap-3.5">
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  {searchTerm ? 'Catalog Search' : 'System Ready'}
+                </p>
+
+                {/* Google Drive styled details vs large thumbnail view toggle switcher */}
+                <div className="flex items-center bg-slate-200/50 dark:bg-slate-900 border border-slate-200 dark:border-slate-750 p-0.5 rounded-lg select-none">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    className={`p-1.5 rounded-md transition-all ${
+                      viewMode === 'grid'
+                        ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-emerald-450 shadow-sm'
+                        : 'text-slate-450 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                    }`}
+                    title="Large thumbnail view"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    className={`p-1.5 rounded-md transition-all ${
+                      viewMode === 'list'
+                        ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-emerald-450 shadow-sm'
+                        : 'text-slate-450 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'
+                    }`}
+                    title="Details/List view"
+                  >
+                    <List className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
               <div className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 <span className="text-[10px] font-bold text-slate-500 uppercase">
@@ -1770,21 +1980,36 @@ export const SalesSection = () => {
             </div>
 
             <div className="p-6">
-              <div className="space-y-4">
-                {filteredProducts.map(product => (
-                  <SaleProductCard 
-                    key={product.id} 
-                    product={product} 
-                    onSelect={addToCart} 
-                  />
-                ))}
-                {filteredProducts.length === 0 && (
-                  <div className="py-24 text-center">
-                    <Search className="w-16 h-16 text-slate-100 dark:text-slate-800 mx-auto mb-6 opacity-30" />
-                    <p className="text-slate-400 dark:text-slate-600 font-bold text-sm tracking-tight uppercase tracking-widest">No products found for "{searchTerm}"</p>
-                  </div>
-                )}
-              </div>
+              {viewMode === 'grid' ? (
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
+                  {filteredProducts.map(product => (
+                    <SaleProductCard 
+                      key={product.id} 
+                      product={product} 
+                      viewMode="grid"
+                      onSelect={addToCart} 
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredProducts.map(product => (
+                    <SaleProductCard 
+                      key={product.id} 
+                      product={product} 
+                      viewMode="list"
+                      onSelect={addToCart} 
+                    />
+                  ))}
+                </div>
+              )}
+
+              {filteredProducts.length === 0 && (
+                <div className="py-24 text-center">
+                  <Search className="w-16 h-16 text-slate-100 dark:text-slate-800 mx-auto mb-6 opacity-30" />
+                  <p className="text-slate-400 dark:text-slate-600 font-bold text-sm tracking-tight uppercase tracking-widest">No products found for "{searchTerm}"</p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1835,7 +2060,12 @@ export const SalesSection = () => {
 
       <AnimatePresence>
         {isCartVisible && (
-          <div className="fixed inset-0 z-[110] flex flex-col bg-white dark:bg-slate-900 overflow-hidden">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex flex-col bg-white dark:bg-slate-900 overflow-hidden"
+          >
             <motion.div 
               initial={{ opacity: 0, y: '100%' }}
               animate={{ opacity: 1, y: 0 }}
@@ -1975,17 +2205,17 @@ export const SalesSection = () => {
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <input 
                               type="text" 
-                              placeholder="Customer Name"
+                              placeholder="👤 Name of Buyer (e.g., Juliet)"
                               value={customerName || ''}
                               onChange={(e) => setCustomerName(e.target.value)}
-                              className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-rose-500 dark:text-white"
+                              className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold/80 outline-none focus:ring-1 focus:ring-rose-500 dark:text-white"
                             />
                             <input 
                               type="text" 
-                              placeholder="Phone Contact"
+                              placeholder="📞 Phone Number (e.g., 077889988)"
                               value={customerContact || ''}
                               onChange={(e) => setCustomerContact(e.target.value)}
-                              className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold outline-none focus:ring-1 focus:ring-rose-500 dark:text-white"
+                              className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border-none rounded-xl text-sm font-bold/80 outline-none focus:ring-1 focus:ring-rose-500 dark:text-white"
                             />
                           </div>
                         </motion.div>
@@ -2033,31 +2263,36 @@ export const SalesSection = () => {
                       <button 
                         onClick={() => completeTransaction()}
                         disabled={cart.length === 0 || (paymentMethod === 'credit' && (!customerName || !customerContact))}
-                        className={`w-full py-5 rounded-2xl font-black text-sm uppercase tracking-[0.3em] shadow-2xl active:scale-95 transition-all flex items-center justify-center gap-4 ${
+                        className={`w-full py-5 rounded-2xl font-black text-sm uppercase tracking-[0.2em] shadow-2xl active:scale-95 transition-all flex items-center justify-center gap-4 ${
                           paymentMethod === 'credit' 
                             ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-500/20' 
                             : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-500/30'
                         } disabled:opacity-30 disabled:cursor-not-allowed`}
                       >
-                        {paymentMethod === 'credit' ? 'Register Credit Sale' : 'Complete Transaction'}
-                        <ChevronRight className="w-5 h-5" />
+                        {paymentMethod === 'credit' ? '⚠️ Record Credit Sale' : '🟢 Complete Sale (PAY)'}
+                        <ChevronRight className="w-5 h-5 animate-pulse" />
                       </button>
                     </div>
                   </div>
                 </div>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
 
       <AnimatePresence>
         {selectedSale && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
             <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
+              initial={{ scale: 0.95, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
             >
@@ -2119,7 +2354,7 @@ export const SalesSection = () => {
                   <button 
                     onClick={() => {
                       const doc = generateReceiptPDF(selectedSale, currentShop!);
-                      saveOrSharePDF(doc, `Receipt_${selectedSale.id.slice(-6)}.pdf`);
+                      saveOrSharePDF(doc, `Receipt_${selectedSale.id.slice(-6)}.pdf`, 'save');
                     }}
                     className="flex-1 bg-teal-600 hover:bg-teal-700 text-white py-3 rounded-xl font-bold text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2"
                   >
@@ -2143,7 +2378,7 @@ export const SalesSection = () => {
                 </button>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
@@ -2226,10 +2461,15 @@ export const CreditSection = () => {
 
       <AnimatePresence>
         {selectedSale && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
             <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
+              initial={{ scale: 0.95, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden"
             >
@@ -2294,7 +2534,7 @@ export const CreditSection = () => {
                 </button>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
@@ -2607,7 +2847,7 @@ export const ReportsSection = () => {
             <button 
               onClick={() => {
                 const doc = generateInvestorReportPDF(filteredSales, shopProducts, filteredExpenses, currentShop!);
-                doc.save(`Investor_Report_${new Date().toLocaleDateString()}.pdf`);
+                saveOrSharePDF(doc, `Investor_Report_${new Date().toLocaleDateString()}.pdf`, 'save');
               }}
               className="bg-slate-800 hover:bg-slate-700 text-white p-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center shadow-lg"
               title="Download Investor Report"
@@ -2627,7 +2867,7 @@ export const ReportsSection = () => {
                   <button
                     onClick={() => {
                       const doc = generatePerformanceReportPDF(filteredSales, shopProducts, filteredExpenses, currentShop!, timeRange);
-                      saveOrSharePDF(doc, `Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`);
+                      saveOrSharePDF(doc, `Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`, 'share');
                       setIsShareDropdownOpen(false);
                     }}
                     className="w-full text-left px-4 py-3 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2 transition-colors uppercase tracking-widest"
@@ -2637,7 +2877,7 @@ export const ReportsSection = () => {
                   <button
                     onClick={() => {
                       const doc = generatePerformanceReportPDF(filteredSales, shopProducts, filteredExpenses, currentShop!, timeRange);
-                      doc.save(`Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`);
+                      saveOrSharePDF(doc, `Performance_Report_${timeRange}_${new Date().toLocaleDateString()}.pdf`, 'save');
                       setIsShareDropdownOpen(false);
                     }}
                     className="w-full text-left px-4 py-3 text-[10px] font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2 transition-colors uppercase tracking-widest"
@@ -2831,6 +3071,7 @@ export const SettingsSection = () => {
     setAdminProtectionEnabled,
     setIsAuthenticated,
     user,
+    googleUser,
     signIn,
     signOut,
     investmentGoal,
@@ -2957,7 +3198,12 @@ export const SettingsSection = () => {
     <div className="max-w-4xl space-y-12">
       <AnimatePresence>
         {shopToDelete && (
-          <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -2991,11 +3237,16 @@ export const SettingsSection = () => {
                 </div>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
 
         {isAddOutletModalOpen && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -3053,7 +3304,9 @@ export const SettingsSection = () => {
                           : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
                       }`}
                     >
-                      <span className="text-2xl mb-2">🛒</span>
+                      <Store className={`w-8 h-8 mb-2 transition-colors ${
+                        newShop.type === 'retail' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                      }`} />
                       <span className="text-xs font-bold uppercase tracking-widest">Retail Mode</span>
                     </button>
                     <button
@@ -3065,9 +3318,13 @@ export const SettingsSection = () => {
                           : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
                       }`}
                     >
-                      <div className="flex gap-2">
-                        <span className="text-2xl mb-2">✂️</span>
-                        <span className="text-2xl mb-2">🍲</span>
+                      <div className="flex gap-2 mb-2">
+                        <Scissors className={`w-5 h-5 transition-colors ${
+                          newShop.type === 'service' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                        }`} />
+                        <Utensils className={`w-5 h-5 transition-colors ${
+                          newShop.type === 'service' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                        }`} />
                       </div>
                       <span className="text-xs font-bold uppercase tracking-widest">Service Mode</span>
                     </button>
@@ -3083,7 +3340,7 @@ export const SettingsSection = () => {
                 </div>
               </form>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
       
@@ -3197,7 +3454,9 @@ export const SettingsSection = () => {
                           : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
                       }`}
                     >
-                      <span className="text-3xl mb-3">🛒</span>
+                      <Store className={`w-10 h-10 mb-3 transition-colors ${
+                        localProfile.type === 'retail' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                      }`} />
                       <span className="text-sm font-bold uppercase tracking-widest text-slate-900 dark:text-white mb-1">Retail Mode</span>
                       <span className="text-[10px] font-medium text-slate-400">Inventory & Goods Tracking</span>
                     </button>
@@ -3210,9 +3469,13 @@ export const SettingsSection = () => {
                           : 'border-slate-100 dark:border-slate-800 text-slate-500 hover:border-slate-300'
                       }`}
                     >
-                      <div className="flex gap-2 text-3xl mb-3">
-                        <span>✂️</span>
-                        <span>🍲</span>
+                      <div className="flex gap-2 mb-3">
+                        <Scissors className={`w-6 h-6 transition-colors ${
+                          localProfile.type === 'service' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                        }`} />
+                        <Utensils className={`w-6 h-6 transition-colors ${
+                          localProfile.type === 'service' ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-500'
+                        }`} />
                       </div>
                       <span className="text-sm font-bold uppercase tracking-widest text-slate-900 dark:text-white mb-1">Service Mode</span>
                       <span className="text-[10px] font-medium text-slate-400">Bookings & Services Entry</span>
@@ -3238,19 +3501,19 @@ export const SettingsSection = () => {
                   </h3>
                 </div>
                 <div className="flex flex-col items-center justify-center p-8 space-y-6 bg-slate-50 dark:bg-slate-800/50 rounded-xl">
-                  <Cloud className={`w-12 h-12 ${user ? 'text-teal-600 dark:text-emerald-500' : 'text-slate-300 dark:text-slate-600'}`} />
+                  <Cloud className={`w-12 h-12 ${googleUser ? 'text-teal-600 dark:text-emerald-500' : 'text-slate-300 dark:text-slate-600'}`} />
                   <p className="text-sm font-bold text-slate-600 dark:text-slate-400 text-center max-w-md">
                     Connect a Google Account to enable cloud backups, sync across devices, and enhanced security.
                   </p>
-                  {user ? (
+                  {googleUser ? (
                     <div className="flex flex-col items-center gap-4">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-teal-600 text-white rounded-full flex items-center justify-center font-black">
-                          {user.displayName?.charAt(0)}
+                          {googleUser.displayName?.charAt(0)}
                         </div>
                         <div>
-                          <p className="font-bold text-slate-900 dark:text-white">{user.displayName}</p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{user.email}</p>
+                          <p className="font-bold text-slate-900 dark:text-white">{googleUser.displayName}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{googleUser.email}</p>
                         </div>
                       </div>
                       <button 
@@ -3268,8 +3531,8 @@ export const SettingsSection = () => {
                        <LogIn className="w-4 h-4" /> Sign In with Google
                     </button>
                   )}
-                  <p className={`text-[10px] font-bold uppercase tracking-widest ${user ? 'text-teal-600 dark:text-emerald-500' : 'text-slate-400'}`}>
-                    {user ? 'Connected' : 'Not connected'}
+                  <p className={`text-[10px] font-bold uppercase tracking-widest ${googleUser ? 'text-teal-600 dark:text-emerald-500' : 'text-slate-400'}`}>
+                    {googleUser ? 'Connected' : 'Not connected'}
                   </p>
                 </div>
               </div>

@@ -14,8 +14,7 @@ import {
   query, 
   where, 
   getDocs, 
-  serverTimestamp,
-  getDocFromServer 
+  serverTimestamp
 } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../services/firebase';
 
@@ -38,6 +37,7 @@ export interface Product {
   color?: string;
   size?: string;
   expiryDate?: string;
+  image?: string;
 }
 
 export interface Order {
@@ -130,6 +130,9 @@ interface AppContextType {
   user: any;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
+  lockApp: () => void;
+  isOfflineMode: boolean;
+  setIsOfflineMode: (val: boolean) => void;
   isAdmin: boolean;
   isSyncing: boolean;
   syncData: () => Promise<void>;
@@ -219,6 +222,12 @@ const initialShops: BusinessProfile[] = [
   }
 ];
 
+const initialEmployees: any[] = [
+  { id: 'owner-1', name: 'Owner', role: 'owner', pin: '0000', status: 'Active', devices: 1, permissions: ['all'] },
+  { id: '1', name: 'John Doe', email: 'john@example.com', role: 'staff', permissions: ['Sales', 'Stock view'], status: 'Active', devices: 1, pin: '1111' },
+  { id: '2', name: 'Sarah Smith', email: 'sarah@example.com', role: 'manager', permissions: ['Sales', 'Stock edit', 'Reports'], status: 'Active', devices: 1, pin: '2222' },
+];
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('ddukaManager_theme');
@@ -234,6 +243,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [isAuthenticatedState, setIsAuthenticatedState] = useState(false);
 
+  const [isOfflineMode, setIsOfflineModeState] = useState<boolean>(() => {
+    return localStorage.getItem('ddukaManager_isOfflineMode') === 'true';
+  });
+
+  const setIsOfflineMode = (val: boolean) => {
+    setIsOfflineModeState(val);
+    localStorage.setItem('ddukaManager_isOfflineMode', String(val));
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(firebase.auth, async (user) => {
       setGoogleUser(user);
@@ -243,9 +261,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (user) {
         // Data loading is now handled by a single useEffect below
       } else {
-        // Clear data if signed out
-        setShops(initialShops);
-        setEmployees([]);
+        // Restore local data instead of clearing to empty when Google user is signed out
+        const savedShops = localStorage.getItem('ddukaManager_shops');
+        setShops(savedShops ? JSON.parse(savedShops) : initialShops);
+        
+        const savedEmp = localStorage.getItem('ddukaManager_employees');
+        let parsedEmp = null;
+        if (savedEmp) {
+          try {
+            parsedEmp = JSON.parse(savedEmp);
+          } catch (e) {
+            console.error(e);
+          }
+        }
+        setEmployees(parsedEmp && parsedEmp.length > 0 ? parsedEmp : initialEmployees);
+        
         setCurrentUser(null);
       }
     });
@@ -266,7 +296,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
         const staffRef = collection(firebase.db, 'businesses', ownerId, 'staff');
         const staffSnap = await getDocs(staffRef);
-        const staff = staffSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        let staff = staffSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (staff.length === 0) {
+          const ownerStaff = {
+            businessId: ownerId,
+            name: 'Owner',
+            role: 'owner',
+            pin: '0000',
+            status: 'Active'
+          };
+          const newStaffRef = doc(collection(firebase.db, 'businesses', ownerId, 'staff'));
+          await setDoc(newStaffRef, ownerStaff);
+          staff = [{ id: newStaffRef.id, ...ownerStaff }];
+        }
         setEmployees(staff);
       } else {
         // First time setup - create default business and branch
@@ -316,6 +358,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const signIn = async () => {
     try {
       await firebase.signInWithGoogle();
+      setIsOfflineMode(false);
     } catch (error) {
       console.error('Sign in failed:', error);
     }
@@ -326,6 +369,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCurrentUser(null);
     localStorage.removeItem('ddukaManager_currentUser');
     setIsAuthenticatedState(false);
+    setIsOfflineMode(false);
+  };
+
+  const lockApp = () => {
+    setCurrentUser(null);
+    localStorage.removeItem('ddukaManager_currentUser');
   };
 
   useEffect(() => {
@@ -537,10 +586,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [employees, setEmployees] = useState<any[]>(() => {
     const saved = localStorage.getItem('ddukaManager_employees');
-    return saved ? JSON.parse(saved) : [
-      { id: '1', name: 'John Doe', email: 'john@example.com', role: 'Staff', permissions: ['Sales', 'Stock view'], status: 'Active', devices: 1 },
-      { id: '2', name: 'Sarah Smith', email: 'sarah@example.com', role: 'Manager', permissions: ['Sales', 'Stock edit', 'Reports'], status: 'Active', devices: 1 },
-    ];
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      } catch (e) {
+        console.error('Error parsing employees from localStorage:', e);
+      }
+    }
+    return initialEmployees;
   });
 
   const [roles, setRoles] = useState<Role[]>(() => {
@@ -631,9 +687,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
             getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'sales')),
             getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'expenses')),
             getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'bookings')),
-            getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'orders')),
-            getDocFromServer(doc(firebase.db, 'businesses', googleUser.uid))
-          ]);
+              getDocs(collection(firebase.db, 'businesses', googleUser.uid, 'orders')),
+              getDoc(doc(firebase.db, 'businesses', googleUser.uid))
+            ]);
 
           setProducts(productsSnap.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Product[]);
           setSales(salesSnap.docs.map(doc => ({ ...doc.data(), id: doc.id })) as Sale[]);
@@ -866,7 +922,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       theme, toggleTheme,
       profile, setProfile,
       currentUser, setCurrentUser,
-      user: currentUser, signIn, signOut, isAdmin, isSyncing, syncData,
+      user: currentUser, signIn, signOut, lockApp, isOfflineMode, setIsOfflineMode, isAdmin, isSyncing, syncData,
       products, setProducts,
       orders, setOrders,
       sales, setSales,

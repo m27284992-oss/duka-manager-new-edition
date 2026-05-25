@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { ProductDetailModal } from './ProductDetailModal';
 import { 
   Package, 
   ShoppingCart, 
@@ -15,6 +16,7 @@ import {
 export const OrdersSection = () => {
   const { orders, profile } = useApp();
   const [activeFilter, setActiveFilter] = useState('all');
+  const [selectedOrder, setSelectedOrder] = useState<any>(null);
 
   const filteredOrders = activeFilter === 'all' 
     ? orders 
@@ -22,6 +24,11 @@ export const OrdersSection = () => {
 
   return (
     <div className="space-y-8">
+      <ProductDetailModal 
+        isOpen={!!selectedOrder}
+        onClose={() => setSelectedOrder(null)}
+        order={selectedOrder}
+      />
       <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 flex flex-col md:flex-row md:items-center justify-end gap-6 border-b border-slate-200 dark:border-slate-800 transition-all">
         <button className="bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white px-5 py-2.5 rounded-md text-[10px] font-bold flex items-center gap-2 hover:bg-slate-800 transition-all active:scale-95 uppercase tracking-widest">
            {profile === 'retailer' ? 'Submit Procurement' : 'Authorize Dispatch'}
@@ -85,7 +92,7 @@ export const OrdersSection = () => {
                  }`}>
                    {order.status}
                  </div>
-                 <button className="text-[10px] font-black text-teal-600 dark:text-emerald-400 flex items-center gap-1 group-hover:gap-2 transition-all uppercase tracking-widest">
+                 <button onClick={() => setSelectedOrder(order)} className="text-[10px] font-black text-teal-600 dark:text-emerald-400 flex items-center gap-1 group-hover:gap-2 transition-all uppercase tracking-widest">
                     Inspection <ArrowRight className="w-3 h-3" />
                  </button>
               </div>
