@@ -224,27 +224,35 @@ export const shareToSMS = async (text: string, phone?: string) => {
 };
 
 export const saveOrSharePDF = async (doc: jsPDF, filename: string, mode: 'save' | 'share' = 'share') => {
+  // Sanitize the filename to replace slashes, colons, or other invalid characters with dashes
+  const cleanFilename = filename.replace(/[\/\\:*?"<>|]/g, '-');
+  const safeFilename = cleanFilename.endsWith('.pdf') ? cleanFilename : `${cleanFilename}.pdf`;
+
   if (Capacitor.isNativePlatform()) {
     try {
       const dataUri = doc.output('datauristring');
       const base64 = dataUri.split(',')[1];
-      const safeFilename = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
 
       if (mode === 'save') {
-        console.log('Writing file to documents...', safeFilename);
+        // Create an explicit folder named "Downloads" within the Documents directory
+        const folderPath = `Downloads/${safeFilename}`;
+        console.log('Writing file to documents/Downloads...', folderPath);
+        
         const writeReq = await Filesystem.writeFile({
-          path: safeFilename,
+          path: folderPath,
           data: base64,
-          directory: Directory.Documents
+          directory: Directory.Documents,
+          recursive: true // Automatically create intermediate parent directories (e.g. "Downloads" folder)
         });
-        console.log('File written to documents, URI:', writeReq.uri);
-        alert(`PDF saved successfully to your Documents folder:\n${safeFilename}`);
+        console.log('File written to documents/Downloads, URI:', writeReq.uri);
+        alert(`PDF saved successfully to your folder:\nDocuments/Downloads/${safeFilename}`);
       } else {
         console.log('Writing file to cache...', safeFilename);
         const writeReq = await Filesystem.writeFile({
           path: safeFilename,
           data: base64,
-          directory: Directory.Cache
+          directory: Directory.Cache,
+          recursive: true
         });
         console.log('File written to cache, URI:', writeReq.uri);
         
@@ -260,17 +268,17 @@ export const saveOrSharePDF = async (doc: jsPDF, filename: string, mode: 'save' 
     }
   } else {
     if (mode === 'save') {
-      doc.save(filename);
+      doc.save(safeFilename);
     } else {
       try {
         const blob = doc.output('blob');
-        const file = new File([blob], filename, { type: 'application/pdf' });
+        const file = new File([blob], safeFilename, { type: 'application/pdf' });
         
         // Try using the Web Share API if available and supports files
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({
             files: [file],
-            title: filename,
+            title: safeFilename,
           });
           return;
         }
@@ -288,7 +296,7 @@ export const saveOrSharePDF = async (doc: jsPDF, filename: string, mode: 'save' 
         console.error('Web share failed, falling back to download:', error);
       }
       
-      doc.save(filename);
+      doc.save(safeFilename);
     }
   }
 };

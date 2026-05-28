@@ -124,7 +124,7 @@ export const RetailerDashboard = () => {
     <div className="space-y-6 max-w-4xl mx-auto pb-24 md:pb-8">
       <div className="sticky top-0 z-20 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md py-4 -mx-4 px-4 md:py-6 md:-mx-8 md:px-8 border-b border-slate-200 dark:border-slate-800 transition-all flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tighter uppercase">{currentShop?.shopName || 'Dashboard'}</h2>
+          <h2 className="text-lg md:text-xl font-bold text-slate-900 dark:text-white tracking-tight uppercase">{currentShop?.shopName || 'Dashboard'}</h2>
           <p className="text-slate-500 dark:text-slate-400 font-bold text-[10px] tracking-widest uppercase leading-none mt-1">{config.greeting}</p>
         </div>
         <div className="relative">

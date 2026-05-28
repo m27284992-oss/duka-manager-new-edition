@@ -475,7 +475,7 @@ export const Shell = ({ children, activeTab, setActiveTab }: {
             </button>
             <h1 className="text-lg md:text-xl font-black text-slate-900 dark:text-white truncate max-w-[200px] md:max-w-md uppercase tracking-tight">
               {activeTab === 'dashboard' 
-                ? currentShop.shopName 
+                ? 'Home' 
                 : activeTab === 'sales' ? (currentShop.type === 'service' ? 'Income' : 'Sales')
                 : activeTab === 'inventory' ? 'Stock'
                 : activeTab === 'services' ? 'Packages'
